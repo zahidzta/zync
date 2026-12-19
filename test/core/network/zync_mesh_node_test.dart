@@ -136,6 +136,17 @@ MediaState _sampleState(String title, {List<int>? art}) {
   );
 }
 
+Future<void> _waitForPeers(
+  ZyncMeshNode node,
+  bool Function(List<MeshPeerState>) predicate, {
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  if (predicate(node.peers)) {
+    return;
+  }
+  await node.peersStream.firstWhere(predicate).timeout(timeout);
+}
+
 void main() {
   test('full-mesh nodes reject unauth, pair bidirectionally, deduplicate reconnects, and enforce revocation', () async {
     final a = await _createStartedNode(
@@ -237,7 +248,25 @@ void main() {
       expectedFingerprintSha256: b.node.tlsIdentity.fingerprintSha256,
     );
 
-    await Future<void>.delayed(const Duration(milliseconds: 150));
+    await _waitForPeers(
+      b.node,
+      (list) =>
+          list.any(
+            (p) =>
+                p.peer.deviceId == 'node-a' &&
+                p.media?.state.artworkBytes != null,
+          ) &&
+          list.any(
+            (p) =>
+                p.peer.deviceId == 'node-c' && p.media?.state.title == 'Song C',
+          ),
+    );
+    await _waitForPeers(
+      a.node,
+      (list) => list.any(
+        (p) => p.peer.deviceId == 'node-b' && p.media?.state.title == 'Song B',
+      ),
+    );
 
     // Verify all peers have live state & artwork.
     expect(
@@ -290,15 +319,20 @@ void main() {
     );
 
     await b.node.start(port: b.port, enableMdns: false);
-    await b.node.peersStream
-        .firstWhere(
-          (list) =>
-              list.length == 2 &&
-              list.every((p) => p.status == PeerConnectionStatus.connected),
-        )
-        .timeout(const Duration(seconds: 4));
-
-    await Future<void>.delayed(const Duration(milliseconds: 150));
+    await _waitForPeers(
+      b.node,
+      (list) =>
+          list.length == 2 &&
+          list.every((p) => p.status == PeerConnectionStatus.connected),
+    );
+    await _waitForPeers(
+      a.node,
+      (list) => list.any(
+        (p) =>
+            p.peer.deviceId == 'node-b' &&
+            p.status == PeerConnectionStatus.connected,
+      ),
+    );
     expect(
       a.node.peers.firstWhere((p) => p.peer.deviceId == 'node-b').status,
       PeerConnectionStatus.connected,
@@ -309,13 +343,14 @@ void main() {
 
     // 6. A revokes B -> B becomes revoked while A <-> C and B <-> C survive.
     await a.node.revokePeer('node-b');
-    await b.node.peersStream
-        .firstWhere(
-          (list) =>
-              list.firstWhere((p) => p.peer.deviceId == 'node-a').status ==
-              PeerConnectionStatus.revoked,
-        )
-        .timeout(const Duration(seconds: 3));
+    await _waitForPeers(
+      b.node,
+      (list) => list.any(
+        (p) =>
+            p.peer.deviceId == 'node-a' &&
+            p.status == PeerConnectionStatus.revoked,
+      ),
+    );
 
     expect(a.node.peers.any((p) => p.peer.deviceId == 'node-b'), isFalse);
     expect(
