@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Zync
+Comment=Local-network bidirectional media remote control
+Exec=zync
+Icon=zync
+Terminal=false
+Categories=AudioVideo;Utility;
+StartupWMClass=dev.zync.zync
