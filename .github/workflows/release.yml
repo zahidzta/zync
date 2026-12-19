@@ -164,7 +164,7 @@ jobs:
   build-linux:
     name: Build Linux DEB and AppImage
     needs: verify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout repository
@@ -189,6 +189,9 @@ jobs:
         run: flutter pub get
 
       - name: Build Linux release
+        env:
+          CFLAGS: -march=x86-64 -mtune=generic
+          CXXFLAGS: -march=x86-64 -mtune=generic
         run: flutter build linux --release
 
       - name: Package DEB and AppImage
