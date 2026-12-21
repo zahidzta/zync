@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -13,18 +12,20 @@ import '../../core/security/pairing_payload.dart';
 import '../../core/security/tls_identity.dart';
 import 'qr_scanner_screen.dart';
 
-/// Unified mesh pairing dialog for both Desktop and Android.
+/// Reusable two-tab mesh pairing view shared by Desktop and Android.
 ///
-/// Allows any device to either show its own QR/code for an incoming peer OR
-/// pair outbound with another peer via QR scan, URI paste, mDNS, or manual IP.
-class MeshPairingDialog extends StatefulWidget {
-  /// Creates the mesh pairing dialog bound to [meshNode].
-  const MeshPairingDialog({
+/// Tab 0 shows this device's QR code and 6-digit pairing code.
+/// Tab 1 pairs outbound via QR camera scan (Android), mDNS discovery, or manual IP.
+class MeshPairingView extends StatefulWidget {
+  /// Creates a mesh pairing view bound to [meshNode].
+  const MeshPairingView({
     super.key,
     required this.meshNode,
     required this.availableAddresses,
+    required this.onPaired,
     this.initialTabIndex = 0,
     this.strings = AppStrings.current,
+    this.onBusyChanged,
   });
 
   /// Running mesh node handling both inbound and outbound pairing.
@@ -33,18 +34,23 @@ class MeshPairingDialog extends StatefulWidget {
   /// Local IPv4 addresses available for the outbound QR payload.
   final List<String> availableAddresses;
 
-  /// Initial tab (`0` = Show my QR/Code, `1` = Pair with device).
+  /// Called once pairing succeeds (either inbound or outbound).
+  final VoidCallback onPaired;
+
+  /// Optional callback notifying parent containers when an async pairing op runs.
+  final ValueChanged<bool>? onBusyChanged;
+
+  /// Initial tab (`0` = Show my QR, `1` = Pair with device).
   final int initialTabIndex;
 
   /// Centralized UI copy.
   final AppStrings strings;
 
   @override
-  State<MeshPairingDialog> createState() => _MeshPairingDialogState();
+  State<MeshPairingView> createState() => _MeshPairingViewState();
 }
 
-class _MeshPairingDialogState extends State<MeshPairingDialog> {
-  final TextEditingController _uriController = TextEditingController();
+class _MeshPairingViewState extends State<MeshPairingView> {
   final TextEditingController _hostController = TextEditingController(
     text: '127.0.0.1',
   );
@@ -69,17 +75,18 @@ class _MeshPairingDialogState extends State<MeshPairingDialog> {
   bool _busy = false;
   bool _scanningQr = false;
   bool _completedPairing = false;
-  bool _popped = false;
 
-  void _closeDialog(bool paired) {
-    if (_popped || !mounted) {
+  void _setBusy(bool value) {
+    _busy = value;
+    widget.onBusyChanged?.call(value);
+  }
+
+  void _completePairing() {
+    if (_completedPairing || !mounted) {
       return;
     }
-    _popped = true;
-    if (paired) {
-      _completedPairing = true;
-    }
-    Navigator.of(context).pop(paired);
+    _completedPairing = true;
+    widget.onPaired();
   }
 
   @override
@@ -99,12 +106,12 @@ class _MeshPairingDialogState extends State<MeshPairingDialog> {
     }
 
     _peersSub = widget.meshNode.peersStream.listen((peers) {
-      if (!mounted || _completedPairing || _popped || _busy || _scanningQr) {
+      if (!mounted || _completedPairing || _busy || _scanningQr) {
         return;
       }
-      if (peers.length > _initialPeerCount ||
+      if (peers.length > _initialPeerCount &&
           widget.meshNode.activePairingSession == null) {
-        _closeDialog(true);
+        _completePairing();
       }
     });
 
@@ -132,6 +139,9 @@ class _MeshPairingDialogState extends State<MeshPairingDialog> {
   }
 
   PairingPayload _buildLocalPayload() {
+    final alternateHosts = _addressOptions
+        .where((ip) => ip != _selectedHost && ip != '127.0.0.1')
+        .toList(growable: false);
     return PairingPayload(
       host: _selectedHost,
       port: widget.meshNode.boundPort ?? defaultZyncPort,
@@ -139,6 +149,7 @@ class _MeshPairingDialogState extends State<MeshPairingDialog> {
       fingerprintSha256: widget.meshNode.tlsIdentity.fingerprintSha256,
       serverId: widget.meshNode.localIdentity.deviceId,
       serverName: widget.meshNode.localIdentity.deviceName,
+      alternateHosts: alternateHosts,
     );
   }
 
@@ -147,18 +158,6 @@ class _MeshPairingDialogState extends State<MeshPairingDialog> {
     _portController.text = '${host.port}';
     _selectedFingerprintPrefix = host.fingerprintPrefix;
     _probedFingerprint = null;
-  }
-
-  Future<void> _copyPairCode() async {
-    await Clipboard.setData(
-      ClipboardData(text: _buildLocalPayload().toQrString()),
-    );
-    if (!mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(widget.strings.pairCodeCopiedMessage)),
-    );
   }
 
   Future<void> _scanQrCode() async {
@@ -181,7 +180,7 @@ class _MeshPairingDialogState extends State<MeshPairingDialog> {
 
   Future<void> _pairFromUri(String rawUri) async {
     setState(() {
-      _busy = true;
+      _setBusy(true);
       _errorText = null;
     });
     try {
@@ -191,13 +190,15 @@ class _MeshPairingDialogState extends State<MeshPairingDialog> {
         port: payload.port,
         pairingCode: payload.code,
         expectedFingerprintSha256: payload.fingerprintSha256,
+        fallbackHosts: payload.alternateHosts,
+        expectedServerId: payload.serverId,
       );
-      _closeDialog(true);
+      _completePairing();
     } catch (error) {
       if (mounted) {
         setState(() {
           _errorText = '$error';
-          _busy = false;
+          _setBusy(false);
         });
       }
     }
@@ -216,7 +217,7 @@ class _MeshPairingDialogState extends State<MeshPairingDialog> {
     }
 
     setState(() {
-      _busy = true;
+      _setBusy(true);
       _errorText = null;
       _probedFingerprint = null;
     });
@@ -231,19 +232,19 @@ class _MeshPairingDialogState extends State<MeshPairingDialog> {
           !fp.startsWith(_selectedFingerprintPrefix!.toLowerCase())) {
         setState(() {
           _errorText = 'Certificate fingerprint does not match mDNS record.';
-          _busy = false;
+          _setBusy(false);
         });
         return;
       }
       setState(() {
         _probedFingerprint = fp;
-        _busy = false;
+        _setBusy(false);
       });
     } catch (error) {
       if (mounted) {
         setState(() {
           _errorText = 'Probe failed: $error';
-          _busy = false;
+          _setBusy(false);
         });
       }
     }
@@ -259,7 +260,7 @@ class _MeshPairingDialogState extends State<MeshPairingDialog> {
     final code = _codeController.text.replaceAll(RegExp(r'\s+'), '');
 
     setState(() {
-      _busy = true;
+      _setBusy(true);
       _errorText = null;
     });
 
@@ -270,12 +271,12 @@ class _MeshPairingDialogState extends State<MeshPairingDialog> {
         pairingCode: code,
         expectedFingerprintSha256: fingerprint,
       );
-      _closeDialog(true);
+      _completePairing();
     } catch (error) {
       if (mounted) {
         setState(() {
           _errorText = '$error';
-          _busy = false;
+          _setBusy(false);
         });
       }
     }
@@ -286,7 +287,6 @@ class _MeshPairingDialogState extends State<MeshPairingDialog> {
     _countdownTimer?.cancel();
     unawaited(_peersSub?.cancel());
     unawaited(_hostsSub?.cancel());
-    _uriController.dispose();
     _hostController.dispose();
     _portController.dispose();
     _codeController.dispose();
@@ -301,38 +301,25 @@ class _MeshPairingDialogState extends State<MeshPairingDialog> {
     final s = widget.strings;
     final theme = Theme.of(context);
 
-    return AlertDialog(
-      title: Text(s.addDeviceAction),
-      content: SizedBox(
-        width: 360,
-        height: 430,
-        child: DefaultTabController(
-          length: 2,
-          initialIndex: widget.initialTabIndex.clamp(0, 1),
-          child: Column(
-            children: [
-              TabBar(
-                tabs: [
-                  Tab(text: s.shareThisDeviceTab),
-                  Tab(text: s.pairWithDeviceTab),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: TabBarView(
-                  children: [_buildShareTab(s, theme), _buildPairTab(s, theme)],
-                ),
-              ),
+    return DefaultTabController(
+      length: 2,
+      initialIndex: widget.initialTabIndex.clamp(0, 1),
+      child: Column(
+        children: [
+          TabBar(
+            tabs: [
+              Tab(text: s.shareThisDeviceTab),
+              Tab(text: s.pairWithDeviceTab),
             ],
           ),
-        ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: TabBarView(
+              children: [_buildShareTab(s, theme), _buildPairTab(s, theme)],
+            ),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => _closeDialog(false),
-          child: Text(s.closeAction),
-        ),
-      ],
     );
   }
 
@@ -411,23 +398,13 @@ class _MeshPairingDialogState extends State<MeshPairingDialog> {
             style: theme.textTheme.labelSmall,
           ),
           const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              TextButton(
-                onPressed: () {
-                  setState(() {
-                    _session = widget.meshNode.startPairingSession();
-                  });
-                },
-                child: Text(s.regenerateCodeAction),
-              ),
-              const SizedBox(width: 8),
-              FilledButton.tonal(
-                onPressed: () => unawaited(_copyPairCode()),
-                child: Text(s.copyPairCodeAction),
-              ),
-            ],
+          TextButton(
+            onPressed: () {
+              setState(() {
+                _session = widget.meshNode.startPairingSession();
+              });
+            },
+            child: Text(s.regenerateCodeAction),
           ),
         ],
       ),
@@ -445,25 +422,8 @@ class _MeshPairingDialogState extends State<MeshPairingDialog> {
               icon: const Icon(Icons.qr_code_scanner),
               label: Text(s.scanQrAction),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
           ],
-          TextField(
-            controller: _uriController,
-            enabled: !_busy,
-            decoration: InputDecoration(
-              labelText: s.pastePairCodeLabel,
-              border: const OutlineInputBorder(),
-              isDense: true,
-            ),
-          ),
-          const SizedBox(height: 6),
-          OutlinedButton(
-            onPressed: _busy
-                ? null
-                : () => unawaited(_pairFromUri(_uriController.text)),
-            child: Text(s.pairWithUriAction),
-          ),
-          const Divider(height: 20),
           Text(s.discoveredHostsTitle, style: theme.textTheme.labelLarge),
           const SizedBox(height: 6),
           if (_discoveredHosts.isEmpty)
@@ -585,6 +545,78 @@ class _MeshPairingDialogState extends State<MeshPairingDialog> {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Modal dialog wrapper around [MeshPairingView] used on Android.
+class MeshPairingDialog extends StatefulWidget {
+  /// Creates the mesh pairing dialog bound to [meshNode].
+  const MeshPairingDialog({
+    super.key,
+    required this.meshNode,
+    required this.availableAddresses,
+    this.initialTabIndex = 0,
+    this.strings = AppStrings.current,
+  });
+
+  /// Running mesh node handling both inbound and outbound pairing.
+  final ZyncMeshNode meshNode;
+
+  /// Local IPv4 addresses available for the outbound QR payload.
+  final List<String> availableAddresses;
+
+  /// Initial tab (`0` = Show my QR, `1` = Pair with device).
+  final int initialTabIndex;
+
+  /// Centralized UI copy.
+  final AppStrings strings;
+
+  @override
+  State<MeshPairingDialog> createState() => _MeshPairingDialogState();
+}
+
+class _MeshPairingDialogState extends State<MeshPairingDialog> {
+  bool _busy = false;
+  bool _popped = false;
+
+  void _closeDialog(bool paired) {
+    if (_popped || !mounted) {
+      return;
+    }
+    _popped = true;
+    Navigator.of(context).pop(paired);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.strings;
+    return AlertDialog(
+      title: Text(s.addDeviceAction),
+      content: SizedBox(
+        width: 360,
+        height: 430,
+        child: MeshPairingView(
+          meshNode: widget.meshNode,
+          availableAddresses: widget.availableAddresses,
+          initialTabIndex: widget.initialTabIndex,
+          strings: s,
+          onBusyChanged: (busy) {
+            if (mounted) {
+              setState(() {
+                _busy = busy;
+              });
+            }
+          },
+          onPaired: () => _closeDialog(true),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => _closeDialog(false),
+          child: Text(s.closeAction),
+        ),
+      ],
     );
   }
 }

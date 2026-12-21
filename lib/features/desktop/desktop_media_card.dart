@@ -65,9 +65,7 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
     final currentMs = (_draggingMs ?? estimatedPos.inMilliseconds.toDouble())
         .clamp(0.0, durationMs > 0 ? durationMs : 1.0);
     final canSeek =
-        durationMs > 0 &&
-        (state.capabilities.canSeek || widget.device.isSimulated) &&
-        widget.onSeek != null;
+        durationMs > 0 && state.capabilities.canSeek && widget.onSeek != null;
 
     return Card(
       margin: EdgeInsets.zero,

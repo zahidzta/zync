@@ -15,6 +15,9 @@ const int wsCloseCodeRevoked = 4001;
 /// WebSocket close code sent when closing a redundant bidirectional mesh link.
 const int wsCloseCodeDuplicate = 4002;
 
+/// WebSocket close code sent when a peer voluntarily leaves the mesh network.
+const int wsCloseCodeLeft = 4003;
+
 /// Transport actions supported between remote clients and media hosts.
 enum RemoteMediaAction {
   play('play'),
@@ -47,7 +50,7 @@ class RemoteDeviceMedia {
     required this.deviceId,
     required this.deviceName,
     required this.state,
-    required this.isSimulated,
+    this.isSimulated = false,
   });
 
   /// Stable device identifier.
@@ -419,6 +422,138 @@ class ErrorMessage extends ZyncMessage {
   }
 }
 
+/// Introduces an existing mesh peer to another peer with a freshly issued secret.
+class PeerIntroduceMessage extends ZyncMessage {
+  /// Creates a peer introduction message.
+  const PeerIntroduceMessage({
+    super.version = zyncProtocolVersion,
+    required this.introId,
+    required this.deviceId,
+    required this.deviceName,
+    required this.platform,
+    required this.certFingerprintSha256,
+    required this.sharedSecret,
+    required this.listenPort,
+    this.host,
+    required this.introducedBy,
+    required this.initiateDial,
+  });
+
+  /// Unique correlation ID for the two-step mesh introduction handshake.
+  final String introId;
+
+  /// Introduced peer's persistent device ID.
+  final String deviceId;
+
+  /// Introduced peer's display name.
+  final String deviceName;
+
+  /// Introduced peer's OS label (`android`, `windows`, `linux`).
+  final String platform;
+
+  /// Introduced peer's SHA-256 TLS certificate fingerprint.
+  final String certFingerprintSha256;
+
+  /// Fresh symmetric secret shared between the two introduced peers.
+  final String sharedSecret;
+
+  /// Listening TCP port of the introduced peer's `wss://` server.
+  final int listenPort;
+
+  /// Optional last known reachable host address of the introduced peer.
+  final String? host;
+
+  /// Device ID of the introducer peer sending this message.
+  final String introducedBy;
+
+  /// Whether the recipient should immediately dial the introduced peer.
+  final bool initiateDial;
+
+  @override
+  String get type => 'peer_introduce';
+
+  @override
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'v': version,
+      'type': type,
+      'introId': introId,
+      'deviceId': deviceId,
+      'deviceName': deviceName,
+      'platform': platform,
+      'certFingerprintSha256': certFingerprintSha256,
+      'sharedSecret': sharedSecret,
+      'listenPort': listenPort,
+      if (host != null) 'host': host,
+      'introducedBy': introducedBy,
+      'initiateDial': initiateDial,
+    };
+  }
+}
+
+/// Acknowledgement returned by the listener peer for a [PeerIntroduceMessage].
+class PeerIntroduceAckMessage extends ZyncMessage {
+  /// Creates a peer introduction acknowledgement message.
+  const PeerIntroduceAckMessage({
+    super.version = zyncProtocolVersion,
+    required this.introId,
+    required this.accepted,
+    this.reason,
+  });
+
+  /// Correlation ID matching the received [PeerIntroduceMessage.introId].
+  final String introId;
+
+  /// Whether the recipient stored the peer and is ready for it to connect.
+  final bool accepted;
+
+  /// Optional rejection reason when [accepted] is `false`.
+  final String? reason;
+
+  @override
+  String get type => 'peer_introduce_ack';
+
+  @override
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'v': version,
+      'type': type,
+      'introId': introId,
+      'accepted': accepted,
+      if (reason != null) 'reason': reason,
+    };
+  }
+}
+
+/// Notification sent when a peer voluntarily leaves the mesh network.
+class PeerLeftMessage extends ZyncMessage {
+  /// Creates a peer-left notification message.
+  const PeerLeftMessage({
+    super.version = zyncProtocolVersion,
+    required this.deviceId,
+    this.reason,
+  });
+
+  /// Sender's persistent device ID.
+  final String deviceId;
+
+  /// Optional human-readable departure reason.
+  final String? reason;
+
+  @override
+  String get type => 'peer_left';
+
+  @override
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'v': version,
+      'type': type,
+      'deviceId': deviceId,
+      if (reason != null) 'reason': reason,
+    };
+  }
+}
+
 /// Decodes and validates a JSON-encoded [ZyncMessage].
 ZyncMessage decodeZyncMessage(String rawJson) {
   final decoded = jsonDecode(rawJson);
@@ -535,6 +670,33 @@ ZyncMessage decodeZyncMessage(String rawJson) {
         version: version,
         code: _readString(json, 'code'),
         message: _readString(json, 'message'),
+      );
+    case 'peer_introduce':
+      return PeerIntroduceMessage(
+        version: version,
+        introId: _readString(json, 'introId'),
+        deviceId: _readString(json, 'deviceId'),
+        deviceName: _readString(json, 'deviceName'),
+        platform: _readNullableString(json, 'platform') ?? 'unknown',
+        certFingerprintSha256: _readString(json, 'certFingerprintSha256'),
+        sharedSecret: _readString(json, 'sharedSecret'),
+        listenPort: _readInt(json, 'listenPort'),
+        host: _readNullableString(json, 'host'),
+        introducedBy: _readString(json, 'introducedBy'),
+        initiateDial: _readBool(json, 'initiateDial'),
+      );
+    case 'peer_introduce_ack':
+      return PeerIntroduceAckMessage(
+        version: version,
+        introId: _readString(json, 'introId'),
+        accepted: _readBool(json, 'accepted'),
+        reason: _readNullableString(json, 'reason'),
+      );
+    case 'peer_left':
+      return PeerLeftMessage(
+        version: version,
+        deviceId: _readString(json, 'deviceId'),
+        reason: _readNullableString(json, 'reason'),
       );
     default:
       throw FormatException('Unknown Zync message type: $type');

@@ -6,6 +6,7 @@ Zync lets paired devices on the same local network observe and control media pla
 
 - **Downloads:** [GitHub Releases](https://github.com/zahidzta/zync/releases)
 - **Installation guide:** [docs/INSTALL.md](docs/INSTALL.md) (permissions, firewall rules, GNOME tray extension, and troubleshooting)
+- **Architecture:** [architecture.md](architecture.md) (required reading before contributing)
 
 ## Features
 
@@ -29,8 +30,10 @@ Zync lets paired devices on the same local network observe and control media pla
 
 ```text
 .github/workflows/    CI and multi-platform Release workflows
+architecture.md       System architecture, wire protocol, and contributor invariants
 assets/               Tray icon assets (Windows .ico, Linux .png)
 docs/INSTALL.md       End-user installation and troubleshooting guide
+landing-page/         Static project landing page with interactive mesh demo
 lib/
   app/                Root MaterialApp and platform routing
   core/
@@ -53,6 +56,16 @@ windows/              C++ GSMTC bridge and channel
 packaging/            Linux (.desktop, .deb, .AppImage) and Windows (.zip) scripts
 test/                 Unit, mesh integration, and widget tests
 ```
+
+## Contributing
+
+> **Before contributing to Zync, please read [architecture.md](architecture.md).** It documents the symmetric full-mesh `wss://` topology, JSON v1 protocol, native OS media bridges, and critical contributor invariants (such as self-session loop prevention, Windows ABI coupling, and Android foreground service survival).
+
+When submitting a pull request:
+
+1. Read [architecture.md](architecture.md) to ensure your changes preserve existing security, protocol, and platform-bridge invariants.
+2. Keep UI strings centralized in `lib/core/l10n/app_strings.dart`, code comments and `.md` files in English, and avoid introducing cloud dependencies or telemetry.
+3. Run the formatting, static analysis, and test checks listed below before opening a PR.
 
 ## Development Commands
 

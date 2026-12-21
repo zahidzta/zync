@@ -73,6 +73,24 @@ class _MeshConnection {
   final List<String> deferredPayloads = <String>[];
 }
 
+class _PendingIntroduction {
+  _PendingIntroduction({
+    required this.introId,
+    required this.pairKey,
+    required this.dialerId,
+    required this.listenerId,
+    required this.sharedSecret,
+    required this.timeoutTimer,
+  });
+
+  final String introId;
+  final String pairKey;
+  final String dialerId;
+  final String listenerId;
+  final String sharedSecret;
+  final Timer timeoutTimer;
+}
+
 class _PeerRuntime {
   _PeerRuntime({required this.record}) : status = PeerConnectionStatus.offline;
 
@@ -95,7 +113,7 @@ class ZyncMeshNode {
     required this.localIdentity,
     required this.localPlatform,
     MdnsService? mdnsService,
-    this.connectTimeout = const Duration(seconds: 5),
+    this.connectTimeout = const Duration(seconds: 10),
     this.largerIdDialDelay = const Duration(milliseconds: 1200),
     this._backoffSchedule = const <Duration>[
       Duration(seconds: 1),
@@ -139,6 +157,10 @@ class ZyncMeshNode {
 
   final Set<_MeshConnection> _allConnections = <_MeshConnection>{};
   final Map<String, _PeerRuntime> _peerRuntimes = <String, _PeerRuntime>{};
+  final Set<String> _revokedPeerIds = <String>{};
+  final Map<String, _PendingIntroduction> _pendingIntroductions =
+      <String, _PendingIntroduction>{};
+  final Set<String> _inFlightIntroPairs = <String>{};
 
   PairingSession? _activePairingSession;
   MediaState? _lastBroadcastState;
@@ -202,9 +224,153 @@ class ZyncMeshNode {
   /// Broadcast stream of diagnostic mesh logs.
   Stream<String> get logStream => _logController.stream;
 
-  /// Lists non-loopback, non-link-local IPv4 addresses on this device.
+  /// Ranks local IPv4 candidates so physical Wi-Fi/LAN RFC1918 addresses come first.
+  static List<String> rankLocalIpv4Candidates(
+    List<({String interfaceName, String address})> candidates,
+  ) {
+    final scored = <({int tier, int index, String address})>[];
+    for (var i = 0; i < candidates.length; i++) {
+      final entry = candidates[i];
+      final ip = entry.address.trim();
+      if (ip.isEmpty || ip.startsWith('127.') || ip.startsWith('169.254.')) {
+        continue;
+      }
+      final tier = _classifyIpv4Interface(entry.interfaceName, ip);
+      scored.add((tier: tier, index: i, address: ip));
+    }
+    scored.sort((a, b) {
+      final byTier = a.tier.compareTo(b.tier);
+      return byTier != 0 ? byTier : a.index.compareTo(b.index);
+    });
+    final seen = <String>{};
+    final result = <String>[];
+    for (final item in scored) {
+      if (seen.add(item.address)) {
+        result.add(item.address);
+      }
+    }
+    return result;
+  }
+
+  static int _classifyIpv4Interface(String interfaceName, String ip) {
+    final name = interfaceName.toLowerCase();
+    const deprioritizedPrefixes = <String>[
+      'rmnet',
+      'ccmni',
+      'pdp',
+      'wwan',
+      'clat',
+      'v4-rmnet',
+      'tun',
+      'tap',
+      'ppp',
+      'wg',
+      'tailscale',
+      'utun',
+      'docker',
+      'veth',
+      'br-',
+      'virbr',
+      'vbox',
+      'vmnet',
+      'vethernet',
+      'wsl',
+      'hyper-v',
+      'dummy',
+      'p2p',
+    ];
+    for (final prefix in deprioritizedPrefixes) {
+      if (name.contains(prefix)) {
+        return 3;
+      }
+    }
+
+    final isPrivate = _isRfc1918Ipv4(ip);
+    const physicalPrefixes = <String>[
+      'wlan',
+      'wi-fi',
+      'wifi',
+      'eth',
+      'en',
+      'ethernet',
+      'lan',
+      'swlan',
+      'ap',
+    ];
+    final isPhysical = physicalPrefixes.any(
+      (prefix) => name == prefix || name.startsWith(prefix),
+    );
+    if (isPhysical && isPrivate) {
+      return 0;
+    }
+    if (isPrivate) {
+      return 1;
+    }
+    return 2;
+  }
+
+  static bool _isRfc1918Ipv4(String ip) {
+    final parts = ip.split('.');
+    if (parts.length != 4) {
+      return false;
+    }
+    final a = int.tryParse(parts[0]);
+    final b = int.tryParse(parts[1]);
+    if (a == null || b == null) {
+      return false;
+    }
+    if (a == 10) {
+      return true;
+    }
+    if (a == 192 && b == 168) {
+      return true;
+    }
+    if (a == 172 && b >= 16 && b <= 31) {
+      return true;
+    }
+    return false;
+  }
+
+  static String? _normalizeRemoteIp(String? raw) {
+    if (raw == null) {
+      return null;
+    }
+    var trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      return null;
+    }
+    if (trimmed.toLowerCase().startsWith('::ffff:')) {
+      trimmed = trimmed.substring(7);
+    }
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  static bool _isRoutableIpv4(String? ip) {
+    if (ip == null || ip.isEmpty) {
+      return false;
+    }
+    final parsed = InternetAddress.tryParse(ip);
+    return parsed != null &&
+        parsed.type == InternetAddressType.IPv4 &&
+        !parsed.isLoopback &&
+        !parsed.isLinkLocal;
+  }
+
+  static bool _isLoopbackHost(String host) {
+    final normalized = host.trim().toLowerCase();
+    if (normalized == 'localhost' ||
+        normalized == '127.0.0.1' ||
+        normalized == '::1' ||
+        normalized == '[::1]') {
+      return true;
+    }
+    final parsed = InternetAddress.tryParse(normalized);
+    return parsed != null && parsed.isLoopback;
+  }
+
+  /// Lists non-loopback, non-link-local IPv4 addresses ranked for LAN pairing.
   static Future<List<String>> listLocalIpv4Addresses() async {
-    final addresses = <String>[];
+    final candidates = <({String interfaceName, String address})>[];
     final interfaces = await NetworkInterface.list(
       type: InternetAddressType.IPv4,
       includeLinkLocal: false,
@@ -212,20 +378,17 @@ class ZyncMeshNode {
     );
     for (final iface in interfaces) {
       for (final addr in iface.addresses) {
-        final ip = addr.address;
-        if (!ip.startsWith('127.') && !ip.startsWith('169.254.')) {
-          addresses.add(ip);
-        }
+        candidates.add((interfaceName: iface.name, address: addr.address));
       }
     }
-    return addresses;
+    return rankLocalIpv4Candidates(candidates);
   }
 
   /// Inspects a peer's TLS certificate SHA-256 fingerprint without trusting it.
   static Future<String> probePeerFingerprint(
     String host,
     int port, {
-    Duration timeout = const Duration(seconds: 5),
+    Duration timeout = const Duration(seconds: 10),
   }) async {
     final socket = await SecureSocket.connect(
       host.trim(),
@@ -303,6 +466,11 @@ class ZyncMeshNode {
 
   Future<void> _loadSavedPeersIntoRuntimes() async {
     final saved = await storage.loadPairedPeers();
+    final revoked = await storage.loadRevokedPeerIds();
+    _revokedPeerIds
+      ..clear()
+      ..addAll(revoked);
+
     final savedById = <String, PairedPeerRecord>{
       for (final record in saved) record.deviceId: record,
     };
@@ -325,18 +493,41 @@ class ZyncMeshNode {
     _emitPeers();
   }
 
+  Future<HttpServer> _bindSecureOnce(int port) async {
+    try {
+      return await HttpServer.bindSecure(
+        InternetAddress.anyIPv6,
+        port,
+        tlsIdentity.toServerSecurityContext(),
+        v6Only: false,
+      );
+    } on SocketException {
+      return HttpServer.bindSecure(
+        InternetAddress.anyIPv4,
+        port,
+        tlsIdentity.toServerSecurityContext(),
+      );
+    } on OSError {
+      return HttpServer.bindSecure(
+        InternetAddress.anyIPv4,
+        port,
+        tlsIdentity.toServerSecurityContext(),
+      );
+    }
+  }
+
   Future<HttpServer> _bindSecureWithRetry(int port) async {
     const maxAttempts = 4;
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        return await HttpServer.bindSecure(
-          InternetAddress.anyIPv4,
-          port,
-          tlsIdentity.toServerSecurityContext(),
-        );
+        return await _bindSecureOnce(port);
       } on SocketException {
-        if (port == 0 || attempt == maxAttempts) {
+        if (port == 0) {
           rethrow;
+        }
+        if (attempt == maxAttempts) {
+          _emitLog('Port $port unavailable; falling back to OS-assigned port.');
+          return _bindSecureOnce(0);
         }
         await Future<void>.delayed(const Duration(milliseconds: 400));
       }
@@ -404,6 +595,8 @@ class ZyncMeshNode {
     required int port,
     required String pairingCode,
     required String expectedFingerprintSha256,
+    List<String> fallbackHosts = const <String>[],
+    String? expectedServerId,
   }) async {
     if (_disposed) {
       throw StateError('ZyncMeshNode has been disposed.');
@@ -415,10 +608,34 @@ class ZyncMeshNode {
       throw ArgumentError('Host cannot be empty.');
     }
 
+    final endpoints = <({String host, int port})>[];
+    final seenEndpoints = <String>{};
+    void addEndpoint(String candidateHost, int candidatePort) {
+      final trimmed = candidateHost.trim();
+      if (trimmed.isEmpty || candidatePort <= 0 || candidatePort > 65535) {
+        return;
+      }
+      final key = '$trimmed:$candidatePort';
+      if (seenEndpoints.add(key)) {
+        endpoints.add((host: trimmed, port: candidatePort));
+      }
+    }
+
+    addEndpoint(normalizedHost, port);
+    for (final fallback in fallbackHosts) {
+      addEndpoint(fallback, port);
+    }
+    if (expectedServerId != null && expectedServerId.isNotEmpty) {
+      for (final discovered in discoveredHosts) {
+        if (discovered.serverId == expectedServerId) {
+          addEndpoint(discovered.host, discovered.port);
+        }
+      }
+    }
+
     final generation = _nodeGeneration;
-    final opened = await _openPinnedSocket(
-      host: normalizedHost,
-      port: port,
+    final opened = await _openFirstReachablePinnedSocket(
+      endpoints: endpoints,
       expectedFingerprintSha256: normalizedFp,
     );
 
@@ -455,7 +672,9 @@ class ZyncMeshNode {
 
     try {
       final localIps = await listLocalIpv4Addresses();
-      final localHostHint = localIps.isNotEmpty ? localIps.first : null;
+      final localHostHint = _isLoopbackHost(opened.host)
+          ? '127.0.0.1'
+          : (localIps.isNotEmpty ? localIps.first : null);
 
       conn.socket.add(
         PairRequestMessage(
@@ -491,21 +710,25 @@ class ZyncMeshNode {
 
       final record = PairedPeerRecord(
         deviceId: peerId,
-        deviceName: response.serverName ?? normalizedHost,
+        deviceName: response.serverName ?? opened.host,
         platform: response.platform ?? 'unknown',
         certFingerprintSha256: peerFp,
         sharedSecret: response.authToken!,
-        lastHost: normalizedHost,
-        port: response.listenPort ?? port,
+        lastHost: opened.host,
+        port: response.listenPort ?? opened.port,
         pairedAtUtc: DateTime.now().toUtc(),
       );
 
+      if (_revokedPeerIds.remove(peerId)) {
+        await storage.saveRevokedPeerIds(_revokedPeerIds);
+      }
       await _upsertPeerRecord(record);
       final kept = await _registerAuthenticatedConnection(peerId, conn);
       conn.authenticatingOutbound = false;
       if (kept) {
         _drainDeferredPayloads(conn);
         _sendLocalMediaState(conn);
+        _introducePeerToMesh(peerId);
       } else {
         conn.deferredPayloads.clear();
       }
@@ -597,6 +820,7 @@ class ZyncMeshNode {
 
   /// Revokes [peerId], sends [RevokedMessage], closes socket (`4001`), and removes it.
   Future<void> revokePeer(String peerId) async {
+    _revokedPeerIds.add(peerId);
     final runtime = _peerRuntimes.remove(peerId);
     if (runtime != null) {
       runtime.reconnectTimer?.cancel();
@@ -615,6 +839,7 @@ class ZyncMeshNode {
         );
       }
     }
+    await storage.saveRevokedPeerIds(_revokedPeerIds);
     await _persistAllPeers();
     _emitPeers();
     _emitLog('Revoked peer $peerId.');
@@ -623,7 +848,11 @@ class ZyncMeshNode {
   /// Removes a locally stored peer (e.g. after it revoked this device).
   Future<void> removePeer(String peerId) async {
     final runtime = _peerRuntimes.remove(peerId);
+    var revokedChanged = false;
     if (runtime != null) {
+      if (runtime.status == PeerConnectionStatus.revoked) {
+        revokedChanged = _revokedPeerIds.add(peerId);
+      }
       runtime.reconnectTimer?.cancel();
       runtime.reconnectTimer = null;
       final conn = runtime.activeConnection;
@@ -632,8 +861,54 @@ class ZyncMeshNode {
         await _disposeConnection(conn);
       }
     }
+    if (revokedChanged) {
+      await storage.saveRevokedPeerIds(_revokedPeerIds);
+    }
     await _persistAllPeers();
     _emitPeers();
+  }
+
+  /// Voluntarily disconnects and clears all paired peers without revoking them,
+  /// keeping the `wss://` server running so this device can rejoin later.
+  Future<void> leaveMesh() async {
+    cancelPairingSession();
+
+    for (final pending in _pendingIntroductions.values) {
+      pending.timeoutTimer.cancel();
+    }
+    _pendingIntroductions.clear();
+    _inFlightIntroPairs.clear();
+
+    final runtimes = _peerRuntimes.values.toList(growable: false);
+    _peerRuntimes.clear();
+
+    for (final runtime in runtimes) {
+      runtime.reconnectTimer?.cancel();
+      runtime.reconnectTimer = null;
+      final conn = runtime.activeConnection;
+      runtime.activeConnection = null;
+      if (conn != null) {
+        if (runtime.status != PeerConnectionStatus.revoked &&
+            conn.authenticated) {
+          _sendMessage(
+            conn,
+            PeerLeftMessage(
+              deviceId: localIdentity.deviceId,
+              reason: 'Peer left the network.',
+            ),
+          );
+        }
+        await _disposeConnection(
+          conn,
+          closeCode: wsCloseCodeLeft,
+          reason: 'Left network',
+        );
+      }
+    }
+
+    await _persistAllPeers();
+    _emitPeers();
+    _emitLog('Left the mesh network.');
   }
 
   Future<void> _handleHttpRequest(HttpRequest request, int generation) async {
@@ -769,6 +1044,63 @@ class ZyncMeshNode {
         unawaited(_disposeConnection(conn));
       case ErrorMessage():
         _emitLog('Peer error (${message.code}): ${message.message}');
+        final err = StateError('${message.code}: ${message.message}');
+        if (conn.pendingPairResponse != null &&
+            !conn.pendingPairResponse!.isCompleted) {
+          conn.pendingPairResponse!.completeError(err);
+        }
+        if (conn.pendingAuthResponse != null &&
+            !conn.pendingAuthResponse!.isCompleted) {
+          conn.pendingAuthResponse!.completeError(err);
+        }
+      case PeerIntroduceMessage():
+        if (!conn.authenticated || conn.peerId == null) {
+          if (conn.authenticatingOutbound) {
+            conn.deferredPayloads.add(payload);
+            return;
+          }
+          _sendMessage(
+            conn,
+            const ErrorMessage(
+              code: 'unauthorized',
+              message: 'Authenticate before introducing peers.',
+            ),
+          );
+          return;
+        }
+        unawaited(_handlePeerIntroduce(conn, message));
+      case PeerIntroduceAckMessage():
+        if (!conn.authenticated || conn.peerId == null) {
+          if (conn.authenticatingOutbound) {
+            conn.deferredPayloads.add(payload);
+            return;
+          }
+          _sendMessage(
+            conn,
+            const ErrorMessage(
+              code: 'unauthorized',
+              message: 'Authenticate before sending introduction ack.',
+            ),
+          );
+          return;
+        }
+        _handlePeerIntroduceAck(conn, message);
+      case PeerLeftMessage():
+        if (!conn.authenticated || conn.peerId == null) {
+          if (conn.authenticatingOutbound) {
+            conn.deferredPayloads.add(payload);
+            return;
+          }
+          _sendMessage(
+            conn,
+            const ErrorMessage(
+              code: 'unauthorized',
+              message: 'Authenticate before leaving.',
+            ),
+          );
+          return;
+        }
+        unawaited(_handlePeerLeft(conn, message));
     }
   }
 
@@ -777,91 +1109,114 @@ class ZyncMeshNode {
     PairRequestMessage request, {
     String? remoteIp,
   }) async {
-    final pairing = activePairingSession;
-    if (pairing == null) {
-      _sendMessage(
-        conn,
-        const PairResponseMessage(
-          accepted: false,
-          reason: 'No active pairing session on device.',
-        ),
-      );
-      return;
-    }
-
-    if (!constantTimeEquals(request.pairingCode.trim(), pairing.code)) {
-      pairing.failedAttempts++;
-      _emitLog('Rejected invalid pairing code attempt.');
-      if (pairing.failedAttempts >= 5) {
-        cancelPairingSession();
+    try {
+      final pairing = activePairingSession;
+      if (pairing == null) {
+        _sendMessage(
+          conn,
+          const PairResponseMessage(
+            accepted: false,
+            reason: 'No active pairing session on device.',
+          ),
+        );
+        return;
       }
+
+      if (!constantTimeEquals(request.pairingCode.trim(), pairing.code)) {
+        pairing.failedAttempts++;
+        _emitLog('Rejected invalid pairing code attempt.');
+        if (pairing.failedAttempts >= 5) {
+          cancelPairingSession();
+        }
+        _sendMessage(
+          conn,
+          const PairResponseMessage(
+            accepted: false,
+            reason: 'Invalid pairing code.',
+          ),
+        );
+        return;
+      }
+
+      if (request.deviceId == localIdentity.deviceId) {
+        _sendMessage(
+          conn,
+          const PairResponseMessage(
+            accepted: false,
+            reason: 'Cannot pair a device with itself.',
+          ),
+        );
+        return;
+      }
+
+      final peerFp = normalizeFingerprint(request.certFingerprintSha256);
+      if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(peerFp)) {
+        _sendMessage(
+          conn,
+          const PairResponseMessage(
+            accepted: false,
+            reason: 'Invalid requester certificate fingerprint.',
+          ),
+        );
+        return;
+      }
+
+      final sharedSecret = generateSecureToken();
+      final normRemote = _normalizeRemoteIp(remoteIp);
+      final reqHost = request.host?.trim();
+      final hostIp = _isRoutableIpv4(normRemote)
+          ? normRemote
+          : (reqHost != null && reqHost.isNotEmpty)
+          ? reqHost
+          : (normRemote ?? '127.0.0.1');
+
+      final record = PairedPeerRecord(
+        deviceId: request.deviceId,
+        deviceName: request.deviceName,
+        platform: request.platform,
+        certFingerprintSha256: peerFp,
+        sharedSecret: sharedSecret,
+        lastHost: hostIp,
+        port: request.listenPort > 0 ? request.listenPort : defaultZyncPort,
+        pairedAtUtc: DateTime.now().toUtc(),
+      );
+
+      if (_revokedPeerIds.remove(record.deviceId)) {
+        await storage.saveRevokedPeerIds(_revokedPeerIds);
+      }
+      cancelPairingSession();
+      await _upsertPeerRecord(record);
+
+      final kept = await _registerAuthenticatedConnection(
+        record.deviceId,
+        conn,
+      );
       _sendMessage(
         conn,
-        const PairResponseMessage(
-          accepted: false,
-          reason: 'Invalid pairing code.',
+        PairResponseMessage(
+          accepted: true,
+          serverId: localIdentity.deviceId,
+          serverName: localIdentity.deviceName,
+          platform: localPlatform,
+          certFingerprintSha256: tlsIdentity.fingerprintSha256,
+          listenPort: boundPort ?? defaultZyncPort,
+          authToken: sharedSecret,
         ),
       );
-      return;
-    }
-
-    if (request.deviceId == localIdentity.deviceId) {
+      if (kept) {
+        _sendLocalMediaState(conn);
+        _introducePeerToMesh(record.deviceId);
+      }
+      _emitLog(
+        'Paired inbound peer: ${record.deviceName} (${record.platform}).',
+      );
+    } catch (error) {
+      _emitLog('Inbound pair error: $error');
       _sendMessage(
         conn,
-        const PairResponseMessage(
-          accepted: false,
-          reason: 'Cannot pair a device with itself.',
-        ),
+        PairResponseMessage(accepted: false, reason: 'Pairing failed: $error'),
       );
-      return;
     }
-
-    final peerFp = normalizeFingerprint(request.certFingerprintSha256);
-    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(peerFp)) {
-      _sendMessage(
-        conn,
-        const PairResponseMessage(
-          accepted: false,
-          reason: 'Invalid requester certificate fingerprint.',
-        ),
-      );
-      return;
-    }
-
-    final sharedSecret = generateSecureToken();
-    final hostIp = (request.host != null && request.host!.trim().isNotEmpty)
-        ? request.host!.trim()
-        : (remoteIp != null && remoteIp.isNotEmpty ? remoteIp : null);
-
-    final record = PairedPeerRecord(
-      deviceId: request.deviceId,
-      deviceName: request.deviceName,
-      platform: request.platform,
-      certFingerprintSha256: peerFp,
-      sharedSecret: sharedSecret,
-      lastHost: hostIp,
-      port: request.listenPort > 0 ? request.listenPort : defaultZyncPort,
-      pairedAtUtc: DateTime.now().toUtc(),
-    );
-
-    await _upsertPeerRecord(record);
-    cancelPairingSession();
-
-    await _registerAuthenticatedConnection(record.deviceId, conn);
-    _sendMessage(
-      conn,
-      PairResponseMessage(
-        accepted: true,
-        serverId: localIdentity.deviceId,
-        serverName: localIdentity.deviceName,
-        platform: localPlatform,
-        certFingerprintSha256: tlsIdentity.fingerprintSha256,
-        listenPort: boundPort ?? defaultZyncPort,
-        authToken: sharedSecret,
-      ),
-    );
-    _sendLocalMediaState(conn);
-    _emitLog('Paired inbound peer: ${record.deviceName} (${record.platform}).');
   }
 
   Future<void> _handleInboundAuth(
@@ -869,63 +1224,322 @@ class ZyncMeshNode {
     AuthMessage auth, {
     String? remoteIp,
   }) async {
-    final runtime = _peerRuntimes[auth.deviceId];
-    if (runtime == null ||
-        !constantTimeEquals(auth.authToken, runtime.record.sharedSecret)) {
-      _emitLog('Rejected unauthorized auth from ${auth.deviceName}.');
+    try {
+      final runtime = _peerRuntimes[auth.deviceId];
+      if (runtime == null ||
+          !constantTimeEquals(auth.authToken, runtime.record.sharedSecret)) {
+        _emitLog('Rejected unauthorized auth from ${auth.deviceName}.');
+        _sendMessage(
+          conn,
+          const AuthResponseMessage(
+            accepted: false,
+            reason: 'revoked_or_unknown',
+          ),
+        );
+        await _disposeConnection(
+          conn,
+          closeCode: wsCloseCodeRevoked,
+          reason: 'Unauthorized or revoked',
+        );
+        return;
+      }
+
+      var recordUpdated = false;
+      var updated = runtime.record;
+      if (auth.deviceName != updated.deviceName) {
+        updated = updated.copyWith(deviceName: auth.deviceName);
+        recordUpdated = true;
+      }
+      if (auth.listenPort != null &&
+          auth.listenPort! > 0 &&
+          auth.listenPort != updated.port) {
+        updated = updated.copyWith(port: auth.listenPort);
+        recordUpdated = true;
+      }
+      final normRemote = _normalizeRemoteIp(remoteIp);
+      if (_isRoutableIpv4(normRemote) && normRemote != updated.lastHost) {
+        updated = updated.copyWith(lastHost: normRemote);
+        recordUpdated = true;
+      }
+      if (recordUpdated) {
+        runtime.record = updated;
+        await _persistAllPeers();
+      }
+
       _sendMessage(
         conn,
-        const AuthResponseMessage(
-          accepted: false,
-          reason: 'revoked_or_unknown',
+        AuthResponseMessage(
+          accepted: true,
+          serverId: localIdentity.deviceId,
+          serverName: localIdentity.deviceName,
         ),
       );
-      await _disposeConnection(
+
+      final kept = await _registerAuthenticatedConnection(auth.deviceId, conn);
+      if (kept) {
+        _sendLocalMediaState(conn);
+        _introducePeerToMesh(auth.deviceId);
+        _emitLog('Authenticated inbound peer: ${updated.deviceName}.');
+      }
+    } catch (error) {
+      _emitLog('Inbound auth error: $error');
+      _sendMessage(
         conn,
-        closeCode: wsCloseCodeRevoked,
-        reason: 'Unauthorized or revoked',
+        AuthResponseMessage(accepted: false, reason: 'Auth error: $error'),
+      );
+    }
+  }
+
+  void _introducePeerToMesh(String joinedPeerId) {
+    if (_disposed) {
+      return;
+    }
+    final joinedRuntime = _peerRuntimes[joinedPeerId];
+    final joinedConn = joinedRuntime?.activeConnection;
+    if (joinedRuntime == null ||
+        joinedConn == null ||
+        !joinedConn.authenticated) {
+      return;
+    }
+
+    for (final otherRuntime in _peerRuntimes.values.toList(growable: false)) {
+      final otherId = otherRuntime.record.deviceId;
+      if (otherId == joinedPeerId) {
+        continue;
+      }
+      final otherConn = otherRuntime.activeConnection;
+      if (otherConn == null ||
+          !otherConn.authenticated ||
+          otherRuntime.status != PeerConnectionStatus.connected) {
+        continue;
+      }
+
+      final dialerId = joinedPeerId.compareTo(otherId) < 0
+          ? joinedPeerId
+          : otherId;
+      final listenerId = joinedPeerId.compareTo(otherId) < 0
+          ? otherId
+          : joinedPeerId;
+      final pairKey = '$dialerId|$listenerId';
+      if (!_inFlightIntroPairs.add(pairKey)) {
+        continue;
+      }
+
+      final dialerRuntime = _peerRuntimes[dialerId];
+      final listenerRuntime = _peerRuntimes[listenerId];
+      final listenerConn = listenerRuntime?.activeConnection;
+      if (dialerRuntime == null ||
+          listenerRuntime == null ||
+          listenerConn == null ||
+          !listenerConn.authenticated) {
+        _inFlightIntroPairs.remove(pairKey);
+        continue;
+      }
+
+      final introId = generateUuidV4();
+      final sharedSecret = generateSecureToken();
+      final timer = Timer(const Duration(seconds: 10), () {
+        final expired = _pendingIntroductions.remove(introId);
+        if (expired != null) {
+          _inFlightIntroPairs.remove(expired.pairKey);
+        }
+      });
+
+      _pendingIntroductions[introId] = _PendingIntroduction(
+        introId: introId,
+        pairKey: pairKey,
+        dialerId: dialerId,
+        listenerId: listenerId,
+        sharedSecret: sharedSecret,
+        timeoutTimer: timer,
+      );
+
+      final dialerRecord = dialerRuntime.record;
+      final sent = _sendRaw(
+        listenerConn,
+        PeerIntroduceMessage(
+          introId: introId,
+          deviceId: dialerRecord.deviceId,
+          deviceName: dialerRecord.deviceName,
+          platform: dialerRecord.platform,
+          certFingerprintSha256: dialerRecord.certFingerprintSha256,
+          sharedSecret: sharedSecret,
+          listenPort: dialerRecord.port,
+          host: dialerRecord.lastHost,
+          introducedBy: localIdentity.deviceId,
+          initiateDial: false,
+        ).encode(),
+      );
+      if (!sent) {
+        timer.cancel();
+        _pendingIntroductions.remove(introId);
+        _inFlightIntroPairs.remove(pairKey);
+      }
+    }
+  }
+
+  Future<void> _handlePeerIntroduce(
+    _MeshConnection conn,
+    PeerIntroduceMessage message,
+  ) async {
+    if (message.deviceId == localIdentity.deviceId) {
+      _sendMessage(
+        conn,
+        PeerIntroduceAckMessage(
+          introId: message.introId,
+          accepted: false,
+          reason: 'self',
+        ),
       );
       return;
     }
 
-    var recordUpdated = false;
-    var updated = runtime.record;
-    if (auth.deviceName != updated.deviceName) {
-      updated = updated.copyWith(deviceName: auth.deviceName);
-      recordUpdated = true;
-    }
-    if (auth.listenPort != null &&
-        auth.listenPort! > 0 &&
-        auth.listenPort != updated.port) {
-      updated = updated.copyWith(port: auth.listenPort);
-      recordUpdated = true;
-    }
-    if (remoteIp != null &&
-        remoteIp.isNotEmpty &&
-        updated.lastHost == null &&
-        !remoteIp.startsWith('127.')) {
-      updated = updated.copyWith(lastHost: remoteIp);
-      recordUpdated = true;
-    }
-    if (recordUpdated) {
-      runtime.record = updated;
-      await _persistAllPeers();
+    final peerFp = normalizeFingerprint(message.certFingerprintSha256);
+    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(peerFp) ||
+        message.sharedSecret.trim().isEmpty) {
+      _sendMessage(
+        conn,
+        PeerIntroduceAckMessage(
+          introId: message.introId,
+          accepted: false,
+          reason: 'invalid',
+        ),
+      );
+      return;
     }
 
-    _sendMessage(
-      conn,
-      AuthResponseMessage(
-        accepted: true,
-        serverId: localIdentity.deviceId,
-        serverName: localIdentity.deviceName,
-      ),
+    final existing = _peerRuntimes[message.deviceId];
+    if (_revokedPeerIds.contains(message.deviceId) ||
+        existing?.status == PeerConnectionStatus.revoked) {
+      _sendMessage(
+        conn,
+        PeerIntroduceAckMessage(
+          introId: message.introId,
+          accepted: false,
+          reason: 'revoked',
+        ),
+      );
+      return;
+    }
+
+    if (existing != null) {
+      _sendMessage(
+        conn,
+        PeerIntroduceAckMessage(
+          introId: message.introId,
+          accepted: false,
+          reason: 'already_known',
+        ),
+      );
+      return;
+    }
+
+    final trimmedHost = message.host?.trim();
+    final record = PairedPeerRecord(
+      deviceId: message.deviceId,
+      deviceName: message.deviceName,
+      platform: message.platform,
+      certFingerprintSha256: peerFp,
+      sharedSecret: message.sharedSecret,
+      lastHost: (trimmedHost != null && trimmedHost.isNotEmpty)
+          ? trimmedHost
+          : null,
+      port: message.listenPort > 0 ? message.listenPort : defaultZyncPort,
+      pairedAtUtc: DateTime.now().toUtc(),
     );
 
-    final kept = await _registerAuthenticatedConnection(auth.deviceId, conn);
-    if (kept) {
-      _sendLocalMediaState(conn);
-      _emitLog('Authenticated inbound peer: ${updated.deviceName}.');
+    await _upsertPeerRecord(record);
+    _sendMessage(
+      conn,
+      PeerIntroduceAckMessage(introId: message.introId, accepted: true),
+    );
+    _emitLog('Added mesh peer via introduction: ${record.deviceName}.');
+
+    if (record.lastHost != null && !_disposed) {
+      if (message.initiateDial) {
+        unawaited(_dialPeer(record.deviceId));
+      } else {
+        final runtime = _peerRuntimes[record.deviceId];
+        if (runtime != null && runtime.activeConnection == null) {
+          final generation = _nodeGeneration;
+          runtime.reconnectTimer?.cancel();
+          runtime.reconnectTimer = Timer(largerIdDialDelay, () {
+            runtime.reconnectTimer = null;
+            if (_disposed ||
+                generation != _nodeGeneration ||
+                runtime.activeConnection != null ||
+                runtime.status == PeerConnectionStatus.revoked) {
+              return;
+            }
+            unawaited(_dialPeer(record.deviceId));
+          });
+        }
+      }
     }
+  }
+
+  void _handlePeerIntroduceAck(
+    _MeshConnection conn,
+    PeerIntroduceAckMessage message,
+  ) {
+    final pending = _pendingIntroductions.remove(message.introId);
+    if (pending == null) {
+      return;
+    }
+    pending.timeoutTimer.cancel();
+    _inFlightIntroPairs.remove(pending.pairKey);
+
+    if (conn.peerId != pending.listenerId || !message.accepted) {
+      return;
+    }
+
+    final dialerRuntime = _peerRuntimes[pending.dialerId];
+    final listenerRuntime = _peerRuntimes[pending.listenerId];
+    final dialerConn = dialerRuntime?.activeConnection;
+    if (dialerRuntime == null ||
+        listenerRuntime == null ||
+        dialerConn == null ||
+        !dialerConn.authenticated) {
+      return;
+    }
+
+    final listenerRecord = listenerRuntime.record;
+    _sendMessage(
+      dialerConn,
+      PeerIntroduceMessage(
+        introId: pending.introId,
+        deviceId: listenerRecord.deviceId,
+        deviceName: listenerRecord.deviceName,
+        platform: listenerRecord.platform,
+        certFingerprintSha256: listenerRecord.certFingerprintSha256,
+        sharedSecret: pending.sharedSecret,
+        listenPort: listenerRecord.port,
+        host: listenerRecord.lastHost,
+        introducedBy: localIdentity.deviceId,
+        initiateDial: true,
+      ),
+    );
+  }
+
+  Future<void> _handlePeerLeft(
+    _MeshConnection conn,
+    PeerLeftMessage message,
+  ) async {
+    final peerId = conn.peerId;
+    if (peerId == null) {
+      await _disposeConnection(conn);
+      return;
+    }
+    final runtime = _peerRuntimes.remove(peerId);
+    if (runtime != null) {
+      runtime.reconnectTimer?.cancel();
+      runtime.reconnectTimer = null;
+      runtime.activeConnection = null;
+      _emitLog('Peer ${runtime.record.deviceName} left the network.');
+    }
+    await _disposeConnection(conn);
+    await _persistAllPeers();
+    _emitPeers();
   }
 
   /// Registers [conn] for [peerId], deduplicating dual-direction mesh links.
@@ -1097,6 +1711,7 @@ class ZyncMeshNode {
       if (kept) {
         _drainDeferredPayloads(conn);
         _sendLocalMediaState(conn);
+        _introducePeerToMesh(peerId);
         _emitLog('Connected outbound to ${runtime.record.deviceName}.');
       } else {
         conn.deferredPayloads.clear();
@@ -1156,6 +1771,15 @@ class ZyncMeshNode {
       runtime.media = null;
       runtime.reconnectTimer?.cancel();
       runtime.reconnectTimer = null;
+      _emitPeers();
+      return;
+    }
+
+    if (closeCode == wsCloseCodeLeft) {
+      runtime.reconnectTimer?.cancel();
+      runtime.reconnectTimer = null;
+      runtime.status = PeerConnectionStatus.offline;
+      runtime.media = null;
       _emitPeers();
       return;
     }
@@ -1325,6 +1949,100 @@ class ZyncMeshNode {
     }
   }
 
+  Future<({HttpClient httpClient, WebSocket socket, String host, int port})>
+  _openFirstReachablePinnedSocket({
+    required List<({String host, int port})> endpoints,
+    required String expectedFingerprintSha256,
+  }) async {
+    if (endpoints.length == 1) {
+      final only = endpoints.first;
+      final opened = await _openPinnedSocket(
+        host: only.host,
+        port: only.port,
+        expectedFingerprintSha256: expectedFingerprintSha256,
+      );
+      return (
+        httpClient: opened.httpClient,
+        socket: opened.socket,
+        host: only.host,
+        port: only.port,
+      );
+    }
+
+    final completer =
+        Completer<
+          ({HttpClient httpClient, WebSocket socket, String host, int port})
+        >();
+    Timer? staggerTimer;
+    var startedFallbacks = false;
+    var remaining = endpoints.length;
+    Object? firstError;
+    StackTrace? firstStack;
+
+    void launch(int index) {
+      final endpoint = endpoints[index];
+      unawaited(
+        _openPinnedSocket(
+          host: endpoint.host,
+          port: endpoint.port,
+          expectedFingerprintSha256: expectedFingerprintSha256,
+        ).then(
+          (opened) {
+            if (!completer.isCompleted) {
+              staggerTimer?.cancel();
+              completer.complete((
+                httpClient: opened.httpClient,
+                socket: opened.socket,
+                host: endpoint.host,
+                port: endpoint.port,
+              ));
+            } else {
+              unawaited(opened.socket.close());
+              opened.httpClient.close(force: true);
+            }
+          },
+          onError: (Object error, StackTrace stack) {
+            firstError ??= error;
+            firstStack ??= stack;
+            remaining--;
+            if (index == 0 && !startedFallbacks && !completer.isCompleted) {
+              startedFallbacks = true;
+              staggerTimer?.cancel();
+              for (var i = 1; i < endpoints.length; i++) {
+                launch(i);
+              }
+            }
+            if (remaining == 0 && !completer.isCompleted) {
+              staggerTimer?.cancel();
+              completer.completeError(
+                firstError ??
+                    StateError('Unable to reach any candidate peer address.'),
+                firstStack,
+              );
+            }
+          },
+        ),
+      );
+    }
+
+    launch(0);
+    staggerTimer = Timer(const Duration(milliseconds: 2500), () {
+      if (startedFallbacks || completer.isCompleted) {
+        return;
+      }
+      startedFallbacks = true;
+      for (var i = 1; i < endpoints.length; i++) {
+        launch(i);
+      }
+    });
+
+    try {
+      return await completer.future;
+    } finally {
+      staggerTimer.cancel();
+    }
+  }
+
   Future<({HttpClient httpClient, WebSocket socket})> _openPinnedSocket({
     required String host,
     required int port,
@@ -1336,10 +2054,14 @@ class ZyncMeshNode {
       ..badCertificateCallback = (X509Certificate cert, String _, int _) {
         final actual = sha256FingerprintFromDer(cert.der);
         return constantTimeEquals(actual, normalizedExpected);
-      };
+      }
+      ..findProxy = (_) => 'DIRECT';
 
+    final hostPart = host.contains(':') && !host.startsWith('[')
+        ? '[$host]'
+        : host;
     try {
-      final url = 'wss://$host:$port/ws';
+      final url = 'wss://$hostPart:$port/ws';
       final socket = await WebSocket.connect(
         url,
         customClient: httpClient,
@@ -1435,6 +2157,12 @@ class ZyncMeshNode {
 
     await _mdnsService.stopBroadcast();
     await _mdnsService.stopDiscovery();
+
+    for (final pending in _pendingIntroductions.values) {
+      pending.timeoutTimer.cancel();
+    }
+    _pendingIntroductions.clear();
+    _inFlightIntroPairs.clear();
 
     for (final runtime in _peerRuntimes.values) {
       runtime.reconnectTimer?.cancel();

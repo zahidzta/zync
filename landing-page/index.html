@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Zync — Local-Network Media Remote Control</title>
+  <meta name="description" content="Control media playback across paired Windows, Linux, and Android devices over your local Wi-Fi. Full-mesh encrypted WebSockets (wss://), zero cloud, zero accounts, zero telemetry.">
+  <link rel="icon" type="image/png" href="assets/zync.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="bg-ambient" aria-hidden="true"></div>
+
+  <!-- Navbar -->
+  <header class="navbar" id="top">
+    <div class="container nav-inner">
+      <a href="#top" class="brand" aria-label="Zync Home">
+        <img src="assets/zync.png" alt="Zync icon" class="brand-icon" width="32" height="32">
+        <span class="brand-name">Zync</span>
+      </a>
+
+      <button class="nav-toggle" id="navToggle" type="button" aria-label="Toggle navigation" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
+
+      <nav class="nav-links" id="navLinks">
+        <a href="#how-it-works" data-i18n="nav.howItWorks">How it works</a>
+        <a href="#how-to-use" data-i18n="nav.howToUse">How to use</a>
+        <a href="#platforms" data-i18n="nav.platforms">Platforms</a>
+        <a href="#install" data-i18n="nav.install">Install</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="langToggle" class="btn-lang" type="button" aria-label="Switch language">
+          <span class="lang-option active" data-lang="en">EN</span>
+          <span class="lang-divider">/</span>
+          <span class="lang-option" data-lang="es">ES</span>
+        </button>
+        <a href="https://github.com/zahidzta/zync/releases" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" data-i18n="nav.releases">
+          Releases
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="pill-badge">
+            <span class="pulse-dot"></span>
+            <span data-i18n="hero.badge">100% Local LAN &middot; Zero Cloud &middot; Open Source</span>
+          </div>
+          <h1>
+            <span data-i18n="hero.titleStart">Control media across your devices,</span>
+            <span class="gradient-text" data-i18n="hero.titleAccent">privately on your LAN.</span>
+          </h1>
+          <p class="hero-lead" data-i18n="hero.lead">
+            Zync is a lightweight, bidirectional media remote control built with Flutter. Pair your Windows PC, Linux laptop, and Android phone to control Spotify, browsers, VLC, and native players directly over encrypted local WebSockets — no cloud servers, no accounts, no telemetry.
+          </p>
+
+          <div class="hero-ctas">
+            <a href="#install" class="btn btn-primary btn-lg" data-i18n="hero.ctaInstall">Download Zync</a>
+            <a href="#how-it-works" class="btn btn-secondary btn-lg" data-i18n="hero.ctaDemo">See How It Works</a>
+            <a href="https://github.com/zahidzta/zync" class="btn btn-ghost btn-lg" target="_blank" rel="noopener noreferrer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.04c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.66-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.17 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.24 2.87.12 3.17.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.48 5.92.43.37.82 1.1.82 2.22v3.29c0 .32.22.7.82.58A12 12 0 0 0 12 .5z"/>
+              </svg>
+              <span>GitHub</span>
+            </a>
+          </div>
+
+          <div class="trust-badges">
+            <span class="badge">Full-Mesh <code>wss://</code></span>
+            <span class="badge">TCP <code>47832</code></span>
+            <span class="badge">SHA-256 TLS Pinning</span>
+            <span class="badge">mDNS <code>_zync._tcp</code></span>
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <div class="emblem-stage">
+            <div class="emblem-ring ring-outer" aria-hidden="true"></div>
+            <div class="emblem-ring ring-inner" aria-hidden="true"></div>
+            <div class="emblem-glow" aria-hidden="true"></div>
+            <img src="assets/zync.png" alt="Zync logo connecting desktop, laptop, tablet, and phone" class="hero-icon">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Animated Full-Mesh Diagram -->
+    <section class="section" id="how-it-works">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow" data-i18n="diagram.eyebrow">INTERACTIVE ARCHITECTURE</span>
+          <h2 data-i18n="diagram.title">How Zync Works</h2>
+          <p data-i18n="diagram.subtitle">
+            Every device runs its own encrypted WebSocket server and connects directly to all paired peers in a full mesh. Click the controls below to watch commands and state updates travel across your local network.
+          </p>
+        </div>
+
+        <div class="mesh-panel">
+          <div class="mesh-toolbar">
+            <div class="selector-group">
+              <label for="controllerSelect" data-i18n="diagram.controllerLabel">Controller</label>
+              <select id="controllerSelect" class="select-input">
+                <option value="android">Android Phone</option>
+                <option value="windows">Windows PC</option>
+                <option value="linux">Linux Laptop</option>
+              </select>
+            </div>
+            <div class="arrow-sep" aria-hidden="true">&rarr;</div>
+            <div class="selector-group">
+              <label for="targetSelect" data-i18n="diagram.targetLabel">Target</label>
+              <select id="targetSelect" class="select-input">
+                <option value="windows">Windows PC</option>
+                <option value="linux">Linux Laptop</option>
+                <option value="android">Android Phone</option>
+              </select>
+            </div>
+
+            <div class="toolbar-spacer"></div>
+
+            <button type="button" id="autoDemoBtn" class="btn btn-chip active">
+              <span class="dot-live"></span>
+              <span data-i18n="diagram.autoDemoOn">Auto-Demo: ON</span>
+            </button>
+          </div>
+
+          <div class="mesh-stage" id="meshStage">
+            <!-- SVG Full-Mesh Triangle + Animated Packets -->
+            <svg class="mesh-svg" id="meshSvg" viewBox="0 0 900 440" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+              <defs>
+                <filter id="glowViolet" x="-50%" y="-50%" width="200%" height="200%">
+                  <feGaussianBlur stdDeviation="4" result="blur"/>
+                  <feMerge>
+                    <feMergeNode in="blur"/>
+                    <feMergeNode in="SourceGraphic"/>
+                  </feMerge>
+                </filter>
+                <filter id="glowCyan" x="-50%" y="-50%" width="200%" height="200%">
+                  <feGaussianBlur stdDeviation="4" result="blur"/>
+                  <feMerge>
+                    <feMergeNode in="blur"/>
+                    <feMergeNode in="SourceGraphic"/>
+                  </feMerge>
+                </filter>
+              </defs>
+
+              <!-- Static Mesh Links -->
+              <path id="link-windows-linux" class="mesh-link" d="M 210 130 L 690 130" />
+              <path id="link-windows-android" class="mesh-link" d="M 210 130 L 450 355" />
+              <path id="link-linux-android" class="mesh-link" d="M 690 130 L 450 355" />
+
+              <!-- Link Labels -->
+              <g class="link-label" transform="translate(450, 114)">
+                <rect x="-58" y="-12" width="116" height="22" rx="11" />
+                <text text-anchor="middle" y="3">wss:// :47832</text>
+              </g>
+              <g class="link-label" transform="translate(302, 256) rotate(43)">
+                <rect x="-52" y="-11" width="104" height="20" rx="10" />
+                <text text-anchor="middle" y="3">TLS pinned</text>
+              </g>
+              <g class="link-label" transform="translate(598, 256) rotate(-43)">
+                <rect x="-52" y="-11" width="104" height="20" rx="10" />
+                <text text-anchor="middle" y="3">TLS pinned</text>
+              </g>
+
+              <!-- Dynamic Packet Layer -->
+              <g id="packetLayer"></g>
+            </svg>
+
+            <!-- Central Zero-Cloud LAN Badge -->
+            <div class="lan-center-badge">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+                <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
+                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+                <line x1="12" y1="20" x2="12.01" y2="20"/>
+              </svg>
+              <span data-i18n="diagram.lanBadge">Local Wi-Fi / LAN</span>
+              <small data-i18n="diagram.lanSub">Zero Cloud &middot; SHA-256 Pinned</small>
+            </div>
+
+            <!-- Device Node: Windows PC -->
+            <article class="node-card node-windows" id="node-windows" data-device="windows">
+              <div class="node-head">
+                <span class="node-icon" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M3 5.5 10.5 4.4v7.1H3V5.5zm8.6-1.2L21 3v8.5h-9.4V4.3zM3 12.5h7.5v7.1L3 18.5v-6zm8.6 0H21V21l-9.4-1.3v-7.2z"/>
+                  </svg>
+                </span>
+                <div>
+                  <h3>Windows PC</h3>
+                  <span class="node-bridge">GSMTC Bridge &middot; 192.168.1.12</span>
+                </div>
+                <span class="role-pill" id="role-windows"></span>
+              </div>
+              <div class="node-media">
+                <div class="node-art" id="art-windows">♪</div>
+                <div class="node-meta">
+                  <div class="node-track" id="track-windows">Midnight City</div>
+                  <div class="node-artist" id="artist-windows">Spotify Desktop</div>
+                </div>
+                <span class="state-chip playing" id="status-windows">PLAYING</span>
+              </div>
+              <div class="node-progress">
+                <div class="node-progress-fill" id="bar-windows"></div>
+              </div>
+            </article>
+
+            <!-- Device Node: Linux Laptop -->
+            <article class="node-card node-linux" id="node-linux" data-device="linux">
+              <div class="node-head">
+                <span class="node-icon" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="3" y="4" width="18" height="12" rx="2"/>
+                    <path d="M2 20h20"/>
+                  </svg>
+                </span>
+                <div>
+                  <h3>Linux Laptop</h3>
+                  <span class="node-bridge">MPRIS2 / D-Bus &middot; 192.168.1.24</span>
+                </div>
+                <span class="role-pill" id="role-linux"></span>
+              </div>
+              <div class="node-media">
+                <div class="node-art" id="art-linux">♫</div>
+                <div class="node-meta">
+                  <div class="node-track" id="track-linux">Synthwave Study</div>
+                  <div class="node-artist" id="artist-linux">Firefox Browser</div>
+                </div>
+                <span class="state-chip paused" id="status-linux">PAUSED</span>
+              </div>
+              <div class="node-progress">
+                <div class="node-progress-fill" id="bar-linux"></div>
+              </div>
+            </article>
+
+            <!-- Device Node: Android Phone -->
+            <article class="node-card node-android" id="node-android" data-device="android">
+              <div class="node-head">
+                <span class="node-icon" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="6" y="2" width="12" height="20" rx="3"/>
+                    <line x1="12" y1="18" x2="12.01" y2="18"/>
+                  </svg>
+                </span>
+                <div>
+                  <h3>Android Phone</h3>
+                  <span class="node-bridge">MediaSession &middot; 192.168.1.38</span>
+                </div>
+                <span class="role-pill" id="role-android"></span>
+              </div>
+              <div class="node-media">
+                <div class="node-art" id="art-android">▶</div>
+                <div class="node-meta">
+                  <div class="node-track" id="track-android">Deep Focus Mix</div>
+                  <div class="node-artist" id="artist-android">VLC / Media App</div>
+                </div>
+                <span class="state-chip paused" id="status-android">PAUSED</span>
+              </div>
+              <div class="node-progress">
+                <div class="node-progress-fill" id="bar-android"></div>
+              </div>
+            </article>
+          </div>
+
+          <!-- Interactive Transport Controls -->
+          <div class="mesh-controls">
+            <div class="transport-group">
+              <button type="button" class="ctrl-btn" id="btnPrev" aria-label="Previous track" title="Previous">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+              </button>
+              <button type="button" class="ctrl-btn ctrl-play" id="btnPlayPause" aria-label="Play or pause" title="Play / Pause">
+                <svg id="playPauseIcon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+              </button>
+              <button type="button" class="ctrl-btn" id="btnNext" aria-label="Next track" title="Next">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+              </button>
+            </div>
+
+            <div class="seek-group">
+              <span class="time-label" id="timeCurrent">0:42</span>
+              <input type="range" id="seekSlider" class="seek-slider" min="0" max="240" value="42" aria-label="Seek position">
+              <span class="time-label" id="timeTotal">4:00</span>
+            </div>
+
+            <div class="packet-legend">
+              <span><i class="legend-dot dot-cmd"></i><span data-i18n="diagram.legendCmd">command</span></span>
+              <span><i class="legend-dot dot-state"></i><span data-i18n="diagram.legendState">state broadcast</span></span>
+            </div>
+          </div>
+
+          <!-- Live Wire Protocol Inspector -->
+          <div class="wire-inspector">
+            <div class="wire-head">
+              <span class="wire-label" data-i18n="diagram.inspectorLabel">Live Wire Protocol v1 Inspector</span>
+              <span class="wire-route" id="wireRoute">Android Phone &rarr; Windows PC (wss:// :47832)</span>
+            </div>
+            <pre class="wire-json"><code id="wireJson">{"v":1,"type":"state","deviceId":"win-a1b2","deviceName":"Windows PC","media":{"title":"Midnight City","status":"playing","positionMs":42000,"durationMs":240000}}</code></pre>
+          </div>
+        </div>
+
+        <!-- 4 Lifecycle Cards -->
+        <div class="lifecycle-grid">
+          <div class="life-card">
+            <span class="life-num">01</span>
+            <h3 data-i18n="life.1.title">mDNS Auto-Discovery</h3>
+            <p data-i18n="life.1.body">Devices advertise <code>_zync._tcp</code> with their certificate fingerprint prefix on the LAN, or accept manual IP entry.</p>
+          </div>
+          <div class="life-card">
+            <span class="life-num">02</span>
+            <h3 data-i18n="life.2.title">QR / 6-Digit Pairing</h3>
+            <p data-i18n="life.2.body">Mandatory pairing via QR code or 3-minute 6-digit code pins each peer's SHA-256 TLS certificate fingerprint locally.</p>
+          </div>
+          <div class="life-card">
+            <span class="life-num">03</span>
+            <h3 data-i18n="life.3.title">Full-Mesh wss:// Sync</h3>
+            <p data-i18n="life.3.body">Direct encrypted WebSockets on TCP <code>47832</code> deduplicate dual connects and broadcast state only on change with client-side progress interpolation.</p>
+          </div>
+          <div class="life-card">
+            <span class="life-num">04</span>
+            <h3 data-i18n="life.4.title">Native OS Bridges</h3>
+            <p data-i18n="life.4.body">GSMTC (Windows), MPRIS2 (Linux), and MediaSession (Android) control external apps while filtering out Zync's own session to stop loops.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Key Features -->
+    <section class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow" data-i18n="features.eyebrow">WHY ZYNC</span>
+          <h2 data-i18n="features.title">Built for simplicity, speed, and privacy</h2>
+        </div>
+
+        <div class="features-grid">
+          <div class="feature-card">
+            <div class="feat-icon icon-violet" aria-hidden="true">⇄</div>
+            <h3 data-i18n="features.1.title">True Bidirectional Mesh</h3>
+            <p data-i18n="features.1.body">Control PC from phone, phone from PC, PC from PC, or phone from phone. No central server or host election needed.</p>
+          </div>
+          <div class="feature-card">
+            <div class="feat-icon icon-cyan" aria-hidden="true">♫</div>
+            <h3 data-i18n="features.2.title">Complete Playback & Artwork</h3>
+            <p data-i18n="features.2.body">Play, pause, next, previous, and draggable seek bar with live interpolation, title, artist, album art, and player capabilities.</p>
+          </div>
+          <div class="feature-card">
+            <div class="feat-icon icon-emerald" aria-hidden="true">🛡</div>
+            <h3 data-i18n="features.3.title">Pinned TLS & Instant Revoke</h3>
+            <p data-i18n="features.3.body">Self-signed ECDSA P-256 certificates verified by SHA-256 fingerprint. Unpaired commands are rejected; revoke any peer in one tap.</p>
+          </div>
+          <div class="feature-card">
+            <div class="feat-icon icon-amber" aria-hidden="true">▣</div>
+            <h3 data-i18n="features.4.title">Native Tray & Lock-Screen UI</h3>
+            <p data-i18n="features.4.body">Compact 390&times;250 desktop window (Carousel or List) with system tray, plus Android lock-screen MediaStyle notifications (Variant B &amp; C).</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- How to Use -->
+    <section class="section" id="how-to-use">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow" data-i18n="usage.eyebrow">QUICK START</span>
+          <h2 data-i18n="usage.title">How to Use Zync</h2>
+          <p data-i18n="usage.subtitle">Pair your devices in under a minute — no accounts, emails, or router port-forwarding required.</p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <div class="step-num">1</div>
+            <h3 data-i18n="usage.1.title">Join the same LAN / Wi-Fi</h3>
+            <p data-i18n="usage.1.body">Make sure all devices are connected to the same local network with router client/AP isolation disabled.</p>
+          </div>
+          <div class="step-card">
+            <div class="step-num">2</div>
+            <h3 data-i18n="usage.2.title">Show QR or 6-digit code</h3>
+            <p data-i18n="usage.2.body">On any device (PC or Android), click <strong>Add device</strong> and open the <strong>Show my QR / Code</strong> tab.</p>
+          </div>
+          <div class="step-card">
+            <div class="step-num">3</div>
+            <h3 data-i18n="usage.3.title">Scan or enter &amp; trust</h3>
+            <p data-i18n="usage.3.body">Scan the QR from Android, or pick an mDNS-discovered host (or enter IP, port <code>47832</code>, and code) and confirm its SHA-256 fingerprint.</p>
+          </div>
+          <div class="step-card">
+            <div class="step-num">4</div>
+            <h3 data-i18n="usage.4.title">Control from anywhere</h3>
+            <p data-i18n="usage.4.body">Devices reconnect automatically. Control playback from the desktop window/tray, Android app, or lock-screen notification. Tap <strong>X</strong> or <strong>Revoke</strong> to disconnect instantly.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Available Platforms -->
+    <section class="section section-alt" id="platforms">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow" data-i18n="platforms.eyebrow">PLATFORMS</span>
+          <h2 data-i18n="platforms.title">Available Platforms</h2>
+          <p data-i18n="platforms.subtitle">One Flutter codebase paired with native system media APIs on Android, Windows, and Linux.</p>
+        </div>
+
+        <div class="platforms-grid">
+          <article class="platform-card">
+            <div class="plat-head">
+              <div class="plat-icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="6" y="2" width="12" height="20" rx="3"/>
+                  <line x1="12" y1="18" x2="12.01" y2="18"/>
+                </svg>
+              </div>
+              <div>
+                <h3>Android</h3>
+                <span class="plat-req" data-i18n="platforms.android.req">API 24+ (Android 7.0+)</span>
+              </div>
+            </div>
+            <dl class="plat-specs">
+              <dt data-i18n="platforms.labels.adapter">Media Adapter</dt>
+              <dd><code>NotificationListenerService</code> + <code>MediaSessionManager</code></dd>
+              <dt data-i18n="platforms.labels.package">Packages</dt>
+              <dd><code>.apk</code> (<code>arm64-v8a</code>, <code>armeabi-v7a</code>, <code>x86_64</code>, universal)</dd>
+              <dt data-i18n="platforms.labels.highlights">Highlights</dt>
+              <dd data-i18n="platforms.android.highlights">Vertical device list, QR scanner, foreground notification (Variant B seek bar &amp; arrows, Variant C per-device sessions), instant revoke <strong>X</strong> button.</dd>
+            </dl>
+          </article>
+
+          <article class="platform-card">
+            <div class="plat-head">
+              <div class="plat-icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M3 5.5 10.5 4.4v7.1H3V5.5zm8.6-1.2L21 3v8.5h-9.4V4.3zM3 12.5h7.5v7.1L3 18.5v-6zm8.6 0H21V21l-9.4-1.3v-7.2z"/>
+                </svg>
+              </div>
+              <div>
+                <h3>Windows</h3>
+                <span class="plat-req" data-i18n="platforms.windows.req">Windows 10 / 11 (x64)</span>
+              </div>
+            </div>
+            <dl class="plat-specs">
+              <dt data-i18n="platforms.labels.adapter">Media Adapter</dt>
+              <dd><code>GlobalSystemMediaTransportControlsSessionManager</code></dd>
+              <dt data-i18n="platforms.labels.package">Package</dt>
+              <dd data-i18n="platforms.windows.pkg">Portable <code>.zip</code> archive</dd>
+              <dt data-i18n="platforms.labels.highlights">Highlights</dt>
+              <dd data-i18n="platforms.windows.highlights">Compact 390&times;250 window (Carousel &amp; List views), hide-on-close system tray icon, optional launch at startup.</dd>
+            </dl>
+          </article>
+
+          <article class="platform-card">
+            <div class="plat-head">
+              <div class="plat-icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="4" width="18" height="12" rx="2"/>
+                  <path d="M2 20h20"/>
+                </svg>
+              </div>
+              <div>
+                <h3>Linux</h3>
+                <span class="plat-req" data-i18n="platforms.linux.req">x64 with GTK 3 &amp; D-Bus</span>
+              </div>
+            </div>
+            <dl class="plat-specs">
+              <dt data-i18n="platforms.labels.adapter">Media Adapter</dt>
+              <dd>MPRIS2 over session D-Bus</dd>
+              <dt data-i18n="platforms.labels.package">Packages</dt>
+              <dd><code>.deb</code> &amp; <code>.AppImage</code> (x86_64)</dd>
+              <dt data-i18n="platforms.labels.highlights">Highlights</dt>
+              <dd data-i18n="platforms.linux.highlights">Works with Firefox, Chromium, VLC, Spotify, and MPV. AppIndicator tray support, Wayland-safe compact window, strictly offline artwork.</dd>
+            </dl>
+          </article>
+        </div>
+
+        <p class="platform-note" data-i18n="platforms.note">
+          macOS and iOS are not currently supported.
+        </p>
+      </div>
+    </section>
+
+    <!-- Installation Guide -->
+    <section class="section" id="install">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow" data-i18n="install.eyebrow">INSTALLATION</span>
+          <h2 data-i18n="install.title">How to Install Zync</h2>
+          <p data-i18n="install.subtitle">Download the latest release from GitHub Releases and follow the steps for your platform.</p>
+        </div>
+
+        <div class="install-box">
+          <div class="tabs" role="tablist" aria-label="Platform installation instructions">
+            <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="android">Android</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="windows">Windows</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="linux">Linux</button>
+          </div>
+
+          <!-- Android Tab -->
+          <div class="tab-panel active" id="panel-android" role="tabpanel">
+            <h3 data-i18n="install.android.step1">1. Download and install the APK</h3>
+            <ul>
+              <li data-i18n="install.android.arm64"><strong>Modern phones (recommended):</strong> <code>zync-&lt;version&gt;-android-arm64-v8a.apk</code></li>
+              <li data-i18n="install.android.arm32"><strong>Older 32-bit devices:</strong> <code>zync-&lt;version&gt;-android-armeabi-v7a.apk</code></li>
+              <li data-i18n="install.android.univ"><strong>Universal fallback:</strong> <code>zync-&lt;version&gt;-android-universal.apk</code></li>
+            </ul>
+            <p class="muted" data-i18n="install.android.unknown">Allow <em>Install unknown apps</em> for your browser or file manager if prompted.</p>
+
+            <h3 data-i18n="install.android.step2">2. Grant required permissions</h3>
+            <div class="perm-grid">
+              <div class="perm-item">
+                <strong>Notifications</strong>
+                <span data-i18n="install.android.permNotif">Required on Android 13+ for the persistent remote notification and background mesh node.</span>
+              </div>
+              <div class="perm-item">
+                <strong>Camera</strong>
+                <span data-i18n="install.android.permCam">Used only to scan pairing QR codes (optional if using a 6-digit code).</span>
+              </div>
+              <div class="perm-item">
+                <strong>Notification Access</strong>
+                <span data-i18n="install.android.permAccess">Enable <em>Zync Media Access</em> so paired devices can read &amp; control media on your phone.</span>
+              </div>
+              <div class="perm-item">
+                <strong>Battery optimization</strong>
+                <span data-i18n="install.android.permBattery">Set to <em>Unrestricted / Don't optimize</em> so Android Doze won't pause connections when locked.</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Windows Tab -->
+          <div class="tab-panel" id="panel-windows" role="tabpanel">
+            <h3 data-i18n="install.windows.step1">1. Extract and run</h3>
+            <p data-i18n="install.windows.extract">Download <code>zync-&lt;version&gt;-windows-x64.zip</code>, extract it to a permanent folder (e.g. <code>C:\Tools\Zync</code>), and run <code>zync.exe</code>.</p>
+            <div class="callout" data-i18n="install.windows.smartscreen">
+              <strong>SmartScreen note:</strong> Because community builds are not EV code-signed, click <em>More info &rarr; Run anyway</em> if SmartScreen prompts you.
+            </div>
+
+            <h3 data-i18n="install.windows.step2">2. Allow local firewall ports (Private network)</h3>
+            <p data-i18n="install.windows.fw">Allow TCP <code>47832</code> (<code>wss://</code>) and UDP <code>5353</code> (mDNS discovery) via PowerShell (Run as Administrator) if devices cannot connect:</p>
+            <div class="code-block">
+              <button type="button" class="copy-btn" data-i18n="install.copy">Copy</button>
+              <pre><code>New-NetFirewallRule -DisplayName "Zync Local Media (TCP 47832)" `
+  -Direction Inbound -Protocol TCP -LocalPort 47832 -Profile Private -Action Allow
+
+New-NetFirewallRule -DisplayName "Zync mDNS Discovery (UDP 5353)" `
+  -Direction Inbound -Protocol UDP -LocalPort 5353 -Profile Private -Action Allow</code></pre>
+            </div>
+          </div>
+
+          <!-- Linux Tab -->
+          <div class="tab-panel" id="panel-linux" role="tabpanel">
+            <h3 data-i18n="install.linux.step1">1. Install runtime dependencies</h3>
+            <div class="code-block">
+              <button type="button" class="copy-btn" data-i18n="install.copy">Copy</button>
+              <pre><code># Debian / Ubuntu / Pop!_OS / Mint
+sudo apt update && sudo apt install -y libgtk-3-0 libayatana-appindicator3-1 libavahi-client3
+
+# Fedora
+sudo dnf install -y gtk3 libayatana-appindicator-gtk3 avahi-libs
+
+# Arch Linux / Manjaro
+sudo pacman -S --needed gtk3 libayatana-appindicator avahi</code></pre>
+            </div>
+
+            <h3 data-i18n="install.linux.step2">2. Install the .deb or run the AppImage</h3>
+            <div class="code-block">
+              <button type="button" class="copy-btn" data-i18n="install.copy">Copy</button>
+              <pre><code># Option A: Debian / Ubuntu (.deb)
+sudo apt install ./zync_&lt;version&gt;_amd64.deb
+
+# Option B: Any x64 distro (.AppImage)
+chmod +x ./Zync-&lt;version&gt;-x86_64.AppImage
+./Zync-&lt;version&gt;-x86_64.AppImage</code></pre>
+            </div>
+            <div class="callout" data-i18n="install.linux.gnome">
+              <strong>Stock GNOME tray note:</strong> Install and enable the <em>AppIndicator and KStatusNotifierItem Support</em> extension (<code>gnome-shell-extension-appindicator</code>) so the tray icon stays visible when you close the window. On Ubuntu 22.04+, if AppImage complains about <code>libfuse.so.2</code>, install <code>libfuse2</code> / <code>libfuse2t64</code> or run with <code>--appimage-extract-and-run</code>.
+            </div>
+
+            <h3 data-i18n="install.linux.step3">3. Open firewall ports</h3>
+            <div class="code-block">
+              <button type="button" class="copy-btn" data-i18n="install.copy">Copy</button>
+              <pre><code># UFW (Ubuntu / Debian)
+sudo ufw allow 47832/tcp && sudo ufw allow 5353/udp
+
+# firewalld (Fedora / openSUSE / RHEL)
+sudo firewall-cmd --permanent --add-port=47832/tcp --add-service=mdns && sudo firewall-cmd --reload</code></pre>
+            </div>
+          </div>
+
+          <div class="install-footer">
+            <div>
+              <strong data-i18n="install.verifyTitle">Verify checksums (optional):</strong>
+              <code class="inline-cmd">sha256sum -c SHA256SUMS.txt --ignore-missing</code>
+            </div>
+            <div class="install-links">
+              <a href="https://github.com/zahidzta/zync/releases" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" data-i18n="install.downloadBtn">Go to GitHub Releases</a>
+              <a href="https://github.com/zahidzta/zync/blob/main/docs/INSTALL.md" class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" data-i18n="install.fullGuide">Full Install Guide</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/zync.png" alt="Zync icon" width="28" height="28">
+        <div>
+          <strong>Zync</strong>
+          <p data-i18n="footer.tagline">Local-network bidirectional media remote control. No cloud, no accounts, no telemetry.</p>
+        </div>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/zahidzta/zync" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/zahidzta/zync/releases" target="_blank" rel="noopener noreferrer" data-i18n="nav.releases">Releases</a>
+        <a href="https://github.com/zahidzta/zync/blob/main/docs/INSTALL.md" target="_blank" rel="noopener noreferrer">docs/INSTALL.md</a>
+        <a href="https://github.com/zahidzta/zync/blob/main/architecture.md" target="_blank" rel="noopener noreferrer">architecture.md</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>

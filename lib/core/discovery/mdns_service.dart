@@ -268,9 +268,15 @@ class BonsoirMdnsService implements MdnsService {
       }
     }
     for (final raw in service.hostAddresses) {
-      if (raw.trim().isNotEmpty) {
-        return raw.trim();
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) {
+        continue;
       }
+      final parsed = InternetAddress.tryParse(trimmed);
+      if (parsed != null && (parsed.isLinkLocal || parsed.isLoopback)) {
+        continue;
+      }
+      return trimmed;
     }
     final hostname = service.hostname?.trim();
     if (hostname != null && hostname.isNotEmpty) {

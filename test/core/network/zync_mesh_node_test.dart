@@ -224,7 +224,7 @@ void main() {
       throwsA(isA<StateError>()),
     );
 
-    // 3. Pair 3-node full mesh: B -> A, C -> A, and C -> B (Android <-> Android).
+    // 3. Pair B -> A, then C -> A only; A automatically introduces B <-> C.
     await b.node.pairWithPeer(
       host: '127.0.0.1',
       port: a.port,
@@ -240,14 +240,6 @@ void main() {
       expectedFingerprintSha256: a.node.tlsIdentity.fingerprintSha256,
     );
 
-    final sessionB = b.node.startPairingSession();
-    await c.node.pairWithPeer(
-      host: '127.0.0.1',
-      port: b.port,
-      pairingCode: sessionB.code,
-      expectedFingerprintSha256: b.node.tlsIdentity.fingerprintSha256,
-    );
-
     await _waitForPeers(
       b.node,
       (list) =>
@@ -258,8 +250,19 @@ void main() {
           ) &&
           list.any(
             (p) =>
-                p.peer.deviceId == 'node-c' && p.media?.state.title == 'Song C',
+                p.peer.deviceId == 'node-c' &&
+                p.status == PeerConnectionStatus.connected &&
+                p.media?.state.title == 'Song C',
           ),
+    );
+    await _waitForPeers(
+      c.node,
+      (list) => list.any(
+        (p) =>
+            p.peer.deviceId == 'node-b' &&
+            p.status == PeerConnectionStatus.connected &&
+            p.media?.state.title == 'Song B',
+      ),
     );
     await _waitForPeers(
       a.node,
@@ -294,7 +297,7 @@ void main() {
       'Song C',
     );
 
-    // 4. Bidirectional control across all pairs (A -> B, B -> A, C -> B).
+    // 4. Bidirectional control across all pairs (A -> B, B -> A, C -> B, B -> C).
     expect(await a.node.sendCommand('node-b', RemoteMediaAction.pause), isTrue);
     expect(await b.node.sendCommand('node-a', RemoteMediaAction.pause), isTrue);
     expect(
@@ -305,10 +308,12 @@ void main() {
       ),
       isTrue,
     );
+    expect(await b.node.sendCommand('node-c', RemoteMediaAction.next), isTrue);
     await Future<void>.delayed(const Duration(milliseconds: 120));
 
     expect(b.media.commands, containsAll(<String>['pause', 'seek:45000']));
     expect(a.media.commands, contains('pause'));
+    expect(c.media.commands, contains('next'));
 
     // 5. Stop & restart B on same port -> mesh auto-reconnects & deduplicates.
     await b.node.stop();
@@ -361,5 +366,323 @@ void main() {
       b.node.peers.firstWhere((p) => p.peer.deviceId == 'node-c').status,
       PeerConnectionStatus.connected,
     );
+
+    // Reconnecting C does not re-introduce revoked B back to A.
+    await c.node.stop();
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await c.node.start(port: c.port, enableMdns: false);
+    await _waitForPeers(
+      c.node,
+      (list) =>
+          list.any(
+            (p) =>
+                p.peer.deviceId == 'node-a' &&
+                p.status == PeerConnectionStatus.connected,
+          ) &&
+          list.any(
+            (p) =>
+                p.peer.deviceId == 'node-b' &&
+                p.status == PeerConnectionStatus.connected,
+          ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(a.node.peers.any((p) => p.peer.deviceId == 'node-b'), isFalse);
+  });
+
+  test(
+    '4-node transitive full mesh propagates peers and bidirectional control',
+    () async {
+      final a = await _createStartedNode(
+        id: 'm-a',
+        name: 'Node A',
+        platform: 'windows',
+        initialState: _sampleState('Track A'),
+      );
+      final b = await _createStartedNode(
+        id: 'm-b',
+        name: 'Node B',
+        platform: 'android',
+        initialState: _sampleState('Track B'),
+      );
+      final c = await _createStartedNode(
+        id: 'm-c',
+        name: 'Node C',
+        platform: 'android',
+        initialState: _sampleState('Track C'),
+      );
+      final d = await _createStartedNode(
+        id: 'm-d',
+        name: 'Node D',
+        platform: 'linux',
+        initialState: _sampleState('Track D'),
+      );
+
+      addTearDown(() async {
+        await a.node.dispose();
+        await b.node.dispose();
+        await c.node.dispose();
+        await d.node.dispose();
+        await a.media.dispose();
+        await b.media.dispose();
+        await c.media.dispose();
+        await d.media.dispose();
+        await a.dir.delete(recursive: true);
+        await b.dir.delete(recursive: true);
+        await c.dir.delete(recursive: true);
+        await d.dir.delete(recursive: true);
+      });
+
+      final sA1 = a.node.startPairingSession();
+      await b.node.pairWithPeer(
+        host: '127.0.0.1',
+        port: a.port,
+        pairingCode: sA1.code,
+        expectedFingerprintSha256: a.node.tlsIdentity.fingerprintSha256,
+      );
+
+      final sA2 = a.node.startPairingSession();
+      await c.node.pairWithPeer(
+        host: '127.0.0.1',
+        port: a.port,
+        pairingCode: sA2.code,
+        expectedFingerprintSha256: a.node.tlsIdentity.fingerprintSha256,
+      );
+
+      await _waitForPeers(
+        b.node,
+        (list) => list.any(
+          (p) =>
+              p.peer.deviceId == 'm-c' &&
+              p.status == PeerConnectionStatus.connected,
+        ),
+      );
+
+      // D pairs ONLY with C and should automatically link with A and B as well.
+      final sC = c.node.startPairingSession();
+      await d.node.pairWithPeer(
+        host: '127.0.0.1',
+        port: c.port,
+        pairingCode: sC.code,
+        expectedFingerprintSha256: c.node.tlsIdentity.fingerprintSha256,
+      );
+
+      for (final entry in [a, b, c, d]) {
+        await _waitForPeers(
+          entry.node,
+          (list) =>
+              list.length == 3 &&
+              list.every((p) => p.status == PeerConnectionStatus.connected),
+          timeout: const Duration(seconds: 8),
+        );
+      }
+
+      expect(await d.node.sendCommand('m-a', RemoteMediaAction.pause), isTrue);
+      expect(await a.node.sendCommand('m-d', RemoteMediaAction.next), isTrue);
+      expect(
+        await d.node.sendCommand('m-b', RemoteMediaAction.previous),
+        isTrue,
+      );
+      expect(await b.node.sendCommand('m-d', RemoteMediaAction.pause), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+
+      expect(a.media.commands, contains('pause'));
+      expect(b.media.commands, contains('previous'));
+      expect(d.media.commands, containsAll(<String>['next', 'pause']));
+    },
+  );
+
+  test('rankLocalIpv4Candidates prioritizes Wi-Fi/LAN RFC1918 over cellular/VPN/virtual', () {
+    final ranked = ZyncMeshNode.rankLocalIpv4Candidates(
+      const <({String interfaceName, String address})>[
+        (interfaceName: 'rmnet_data0', address: '10.50.1.2'),
+        (interfaceName: 'tun0', address: '10.8.0.2'),
+        (interfaceName: 'vEthernet (WSL)', address: '172.20.0.1'),
+        (interfaceName: 'p2p-wlan0-0', address: '192.168.49.1'),
+        (interfaceName: 'wlan0', address: '192.168.1.42'),
+      ],
+    );
+    expect(ranked.first, '192.168.1.42');
+    expect(ranked, hasLength(5));
+  });
+
+  test(
+    'pairWithPeer succeeds via fallbackHosts and fails fast on ErrorMessage',
+    () async {
+      final hostNode = await _createStartedNode(
+        id: 'fb-host',
+        name: 'Fallback Host',
+        platform: 'android',
+        initialState: _sampleState('Song'),
+      );
+      final clientNode = await _createStartedNode(
+        id: 'fb-client',
+        name: 'Fallback Client',
+        platform: 'android',
+        initialState: _sampleState('Song 2'),
+      );
+      addTearDown(() async {
+        await hostNode.node.dispose();
+        await clientNode.node.dispose();
+        await hostNode.media.dispose();
+        await clientNode.media.dispose();
+        await hostNode.dir.delete(recursive: true);
+        await clientNode.dir.delete(recursive: true);
+      });
+
+      // Reserve an unused port so the primary endpoint refuses immediately.
+      final tempServer = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final deadPort = tempServer.port;
+      await tempServer.close();
+
+      // 1. Verify fast error completion when server sends ErrorMessage.
+      final errorServer = await HttpServer.bindSecure(
+        InternetAddress.loopbackIPv4,
+        0,
+        hostNode.node.tlsIdentity.toServerSecurityContext(),
+      );
+      addTearDown(() => errorServer.close(force: true));
+      errorServer.listen((req) async {
+        final ws = await WebSocketTransformer.upgrade(req);
+        ws.listen((_) {
+          ws.add(const ErrorMessage(code: 'bad_req', message: 'boom').encode());
+        });
+      });
+
+      final sw = Stopwatch()..start();
+      await expectLater(
+        clientNode.node.pairWithPeer(
+          host: '127.0.0.1',
+          port: errorServer.port,
+          pairingCode: '123456',
+          expectedFingerprintSha256:
+              hostNode.node.tlsIdentity.fingerprintSha256,
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('boom'),
+          ),
+        ),
+      );
+      sw.stop();
+      expect(sw.elapsed, lessThan(const Duration(seconds: 3)));
+
+      // 2. Verify fallbackHosts succeeds when primary host fails.
+      final session = hostNode.node.startPairingSession();
+      final paired = await clientNode.node.pairWithPeer(
+        host: '198.51.100.1',
+        port: hostNode.port,
+        pairingCode: session.code,
+        expectedFingerprintSha256: hostNode.node.tlsIdentity.fingerprintSha256,
+        fallbackHosts: const <String>['127.0.0.1'],
+      );
+      expect(paired.deviceId, 'fb-host');
+      expect(paired.lastHost, '127.0.0.1');
+      expect(deadPort, greaterThan(0));
+    },
+  );
+
+  test('leaveMesh notifies peers, removes self cleanly, preserves remaining mesh, and allows rejoining', () async {
+    final a = await _createStartedNode(
+      id: 'lv-a',
+      name: 'Node A',
+      platform: 'windows',
+      initialState: _sampleState('Track A'),
+    );
+    final b = await _createStartedNode(
+      id: 'lv-b',
+      name: 'Node B',
+      platform: 'android',
+      initialState: _sampleState('Track B'),
+    );
+    final c = await _createStartedNode(
+      id: 'lv-c',
+      name: 'Node C',
+      platform: 'android',
+      initialState: _sampleState('Track C'),
+    );
+
+    addTearDown(() async {
+      await a.node.dispose();
+      await b.node.dispose();
+      await c.node.dispose();
+      await a.media.dispose();
+      await b.media.dispose();
+      await c.media.dispose();
+      await a.dir.delete(recursive: true);
+      await b.dir.delete(recursive: true);
+      await c.dir.delete(recursive: true);
+    });
+
+    final sA1 = a.node.startPairingSession();
+    await b.node.pairWithPeer(
+      host: '127.0.0.1',
+      port: a.port,
+      pairingCode: sA1.code,
+      expectedFingerprintSha256: a.node.tlsIdentity.fingerprintSha256,
+    );
+    final sA2 = a.node.startPairingSession();
+    await c.node.pairWithPeer(
+      host: '127.0.0.1',
+      port: a.port,
+      pairingCode: sA2.code,
+      expectedFingerprintSha256: a.node.tlsIdentity.fingerprintSha256,
+    );
+
+    for (final entry in [a, b, c]) {
+      await _waitForPeers(
+        entry.node,
+        (list) =>
+            list.length == 2 &&
+            list.every((p) => p.status == PeerConnectionStatus.connected),
+      );
+    }
+
+    // C leaves the network voluntarily.
+    await c.node.leaveMesh();
+    expect(c.node.peers, isEmpty);
+
+    await _waitForPeers(
+      a.node,
+      (list) =>
+          list.length == 1 &&
+          list.first.peer.deviceId == 'lv-b' &&
+          list.first.status == PeerConnectionStatus.connected,
+    );
+    await _waitForPeers(
+      b.node,
+      (list) =>
+          list.length == 1 &&
+          list.first.peer.deviceId == 'lv-a' &&
+          list.first.status == PeerConnectionStatus.connected,
+    );
+
+    // Remaining A <-> B mesh continues working.
+    expect(await a.node.sendCommand('lv-b', RemoteMediaAction.pause), isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(b.media.commands, contains('pause'));
+
+    // C can rejoin cleanly via A and is automatically re-introduced to B.
+    final sA3 = a.node.startPairingSession();
+    await c.node.pairWithPeer(
+      host: '127.0.0.1',
+      port: a.port,
+      pairingCode: sA3.code,
+      expectedFingerprintSha256: a.node.tlsIdentity.fingerprintSha256,
+    );
+
+    for (final entry in [a, b, c]) {
+      await _waitForPeers(
+        entry.node,
+        (list) =>
+            list.length == 2 &&
+            list.every((p) => p.status == PeerConnectionStatus.connected),
+        timeout: const Duration(seconds: 8),
+      );
+    }
   });
 }

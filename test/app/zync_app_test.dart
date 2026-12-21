@@ -64,6 +64,7 @@ class _FakeMeshNode extends ZyncMeshNode {
   final List<(String, RemoteMediaAction, Duration?)> sentCommands =
       <(String, RemoteMediaAction, Duration?)>[];
   final List<String> revokedPeers = <String>[];
+  int leaveMeshCalls = 0;
   List<MeshPeerState> _fakePeers = const <MeshPeerState>[];
   bool _fakeRunning = false;
 
@@ -100,6 +101,12 @@ class _FakeMeshNode extends ZyncMeshNode {
   Future<void> revokePeer(String peerId) async {
     revokedPeers.add(peerId);
     emitPeers(_fakePeers.where((p) => p.peer.deviceId != peerId).toList());
+  }
+
+  @override
+  Future<void> leaveMesh() async {
+    leaveMeshCalls++;
+    emitPeers(const <MeshPeerState>[]);
   }
 
   @override
@@ -210,11 +217,33 @@ void main() {
         findsOneWidget,
       );
 
+      await tester.tap(find.byTooltip(AppStrings.current.addDeviceAction));
+      for (var i = 0; i < 30; i++) {
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
+        await tester.pump();
+        if (find
+            .text(AppStrings.current.shareThisDeviceTab)
+            .evaluate()
+            .isNotEmpty) {
+          break;
+        }
+      }
+      expect(find.text(AppStrings.current.shareThisDeviceTab), findsOneWidget);
+      expect(find.text(AppStrings.current.pairWithDeviceTab), findsOneWidget);
+      expect(find.text(AppStrings.current.pairWithUriAction), findsNothing);
+      expect(find.text(AppStrings.current.copyPairCodeAction), findsNothing);
+
       await tester.tap(find.byTooltip(AppStrings.current.settingsTitle));
       await tester.pump();
       expect(
         find.text(AppStrings.current.launchAtStartupLabel),
         findsOneWidget,
+      );
+      expect(
+        find.text(AppStrings.current.includeSimulatedDevices),
+        findsNothing,
       );
       expect(find.text(AppStrings.current.pairedDevicesTitle), findsOneWidget);
 
@@ -353,11 +382,15 @@ void main() {
       expect(fakeMesh.sentCommands.first.$1, 'win-1');
       expect(fakeMesh.sentCommands.first.$2, RemoteMediaAction.togglePlayPause);
 
-      // Opening Settings shows Variant B and Variant C options.
+      // Opening Settings shows Variant B and Variant C options, without simulated devices.
       await tester.tap(find.byTooltip(AppStrings.current.settingsTitle));
       await tester.pumpAndSettle();
       expect(find.text(AppStrings.current.variantBTitle), findsOneWidget);
       expect(find.text(AppStrings.current.variantCTitle), findsOneWidget);
+      expect(
+        find.text(AppStrings.current.includeSimulatedDevices),
+        findsNothing,
+      );
       Navigator.of(tester.element(find.text(AppStrings.current.variantBTitle)))
           .pop();
       await tester.pumpAndSettle();
@@ -417,6 +450,131 @@ void main() {
       });
       await tester.pump();
       expect(fakeMesh.revokedPeers, contains('win-1'));
+
+      // Re-attach peer and verify Leave network confirmation clears peers & stops notification.
+      methodCalls.clear();
+      fakeMesh.emitPeers(<MeshPeerState>[
+        MeshPeerState(peer: peerRecord, status: PeerConnectionStatus.connected),
+      ]);
+      await tester.pump();
+      await tester.tap(find.byTooltip(AppStrings.current.leaveNetworkAction));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.current.leaveNetworkTitle), findsOneWidget);
+      await tester.tap(
+        find.widgetWithText(
+          FilledButton,
+          AppStrings.current.leaveNetworkAction,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(fakeMesh.leaveMeshCalls, 1);
+      expect(find.text('WinHost'), findsNothing);
+      expect(methodCalls.any((c) => c.method == 'stopNotification'), isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'Windows desktop shows Leave network button and calls leaveMesh',
+    (tester) async {
+      final tempDir = Directory.systemTemp.createTempSync('zync_win_leave_');
+      addTearDown(() {
+        try {
+          if (tempDir.existsSync()) {
+            tempDir.deleteSync(recursive: true);
+          }
+        } catch (_) {}
+      });
+
+      final storage = ZyncStorage(baseDirectory: tempDir);
+      late DeviceIdentity identity;
+      late TlsIdentity tls;
+      final peerRecord = PairedPeerRecord(
+        deviceId: 'and-1',
+        deviceName: 'MyPhone',
+        platform: 'android',
+        certFingerprintSha256: 'b' * 64,
+        sharedSecret: 'secret-2',
+        lastHost: '192.168.1.50',
+        port: defaultZyncPort,
+        pairedAtUtc: DateTime.utc(2026, 12, 21),
+      );
+      await tester.runAsync(() async {
+        identity = await storage.loadOrCreateIdentity(defaultName: 'WinBox');
+        tls = await const TlsIdentityManager().loadOrCreate(tempDir);
+        await storage.savePairedPeers(<PairedPeerRecord>[peerRecord]);
+      });
+
+      final controller = _TestMediaController(const MediaState.empty());
+      addTearDown(controller.dispose);
+      final mdns = NoOpMdnsService();
+      addTearDown(mdns.dispose);
+      final shell = NoOpDesktopShellController();
+      addTearDown(shell.dispose);
+      final fakeMesh = _FakeMeshNode(
+        mediaController: controller,
+        tlsIdentity: tls,
+        storage: storage,
+        localIdentity: identity,
+        localPlatform: 'windows',
+      );
+      addTearDown(fakeMesh.dispose);
+      fakeMesh.emitPeers(<MeshPeerState>[
+        MeshPeerState(peer: peerRecord, status: PeerConnectionStatus.connected),
+      ]);
+
+      await tester.pumpWidget(
+        ZyncApp(
+          platformTargetOverride: PrototypePlatformTarget.windows,
+          mediaController: controller,
+          storage: storage,
+          mdnsService: mdns,
+          desktopShell: shell,
+          meshNode: fakeMesh,
+          autoStartHostServices: false,
+        ),
+      );
+
+      for (var i = 0; i < 30; i++) {
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
+        await tester.pump();
+        if (find
+            .byTooltip(AppStrings.current.leaveNetworkAction)
+            .evaluate()
+            .isNotEmpty) {
+          break;
+        }
+      }
+
+      expect(
+        find.byTooltip(AppStrings.current.leaveNetworkAction),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byTooltip(AppStrings.current.settingsTitle));
+      await tester.pump();
+      expect(find.text(AppStrings.current.leaveNetworkAction), findsOneWidget);
+
+      await tester.tap(find.byTooltip(AppStrings.current.leaveNetworkAction));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.current.leaveNetworkTitle), findsOneWidget);
+
+      await tester.tap(
+        find.widgetWithText(
+          FilledButton,
+          AppStrings.current.leaveNetworkAction,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(fakeMesh.leaveMeshCalls, 1);
+      expect(
+        find.byTooltip(AppStrings.current.leaveNetworkAction),
+        findsNothing,
+      );
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();

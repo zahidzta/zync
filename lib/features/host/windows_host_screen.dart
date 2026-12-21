@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/discovery/mdns_service.dart';
 import '../../core/l10n/app_strings.dart';
@@ -11,14 +9,12 @@ import '../../core/media/media_controller.dart';
 import '../../core/media/media_models.dart';
 import '../../core/network/zync_mesh_node.dart';
 import '../../core/protocol/zync_protocol.dart';
-import '../../core/security/pairing_payload.dart';
 import '../../core/security/tls_identity.dart';
 import '../../core/storage/zync_storage.dart';
 import '../../platform/desktop/desktop_shell_controller.dart';
 import '../desktop/desktop_media_card.dart';
 import '../pairing/mesh_pairing_dialog.dart';
 import '../prototype/carousel_state.dart';
-import '../prototype/simulated_devices.dart';
 
 enum _DesktopPanel { media, pairing, settings }
 
@@ -65,7 +61,6 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
   late final ZyncStorage _storage;
   late final MdnsService _mdnsService;
   late final DesktopShellController _desktopShell;
-  late final SimulatedDevicePool _simulatedPool;
   late final bool _ownsMdns;
   late final bool _ownsDesktopShell;
   late final bool _ownsMeshNode;
@@ -73,23 +68,19 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
   ZyncMeshNode? _meshNode;
   TlsIdentity? _tlsIdentity;
   DeviceIdentity? _localIdentity;
-  PairingSession? _pairingSession;
 
   StreamSubscription<MediaState>? _mediaSub;
   StreamSubscription<List<MeshPeerState>>? _peersSub;
   StreamSubscription<String>? _logSub;
-  StreamSubscription<List<RemoteDeviceMedia>>? _simSub;
   Timer? _progressTicker;
 
   MediaState _mediaState = const MediaState.empty();
   List<String> _localIps = const <String>[];
-  String _selectedQrHost = '127.0.0.1';
   List<MeshPeerState> _meshPeers = const <MeshPeerState>[];
   final List<String> _logs = <String>[];
 
   DesktopViewMode _viewMode = DesktopViewMode.carousel;
   _DesktopPanel _activePanel = _DesktopPanel.media;
-  bool _includeSimulatedDevices = false;
   bool _launchAtStartupEnabled = false;
   bool _initializing = true;
   bool _disposed = false;
@@ -108,7 +99,6 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
             ? DesktopTrayWindowController(strings: widget.strings)
             : NoOpDesktopShellController());
     _ownsMeshNode = widget.meshNode == null;
-    _simulatedPool = SimulatedDevicePool();
 
     _mediaState = widget.mediaController.currentState;
     _carousel = DeviceCarouselState(devices: _buildDevices());
@@ -119,15 +109,6 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
       }
       setState(() {
         _mediaState = state;
-        _rebuildCarousel();
-      });
-    });
-
-    _simSub = _simulatedPool.stream.listen((_) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
         _rebuildCarousel();
       });
     });
@@ -194,17 +175,10 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
         if (!mounted) {
           return;
         }
-        final grew = peers.length > _meshPeers.length;
         setState(() {
           _meshPeers = peers;
           _rebuildCarousel();
         });
-        if (grew && _activePanel == _DesktopPanel.pairing) {
-          unawaited(_openPanel(_DesktopPanel.media));
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(widget.strings.pairSuccessMessage)),
-          );
-        }
       });
       _logSub = node.logStream.listen(_appendLog);
 
@@ -221,7 +195,6 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
         _tlsIdentity = node.tlsIdentity;
         _meshNode = node;
         _localIps = ips;
-        _selectedQrHost = ips.isNotEmpty ? ips.first : '127.0.0.1';
         _meshPeers = node.peers.isNotEmpty
             ? node.peers
             : savedPeers
@@ -261,7 +234,6 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
       deviceId: localId,
       deviceName: localName,
       state: _mediaState,
-      isSimulated: false,
     );
 
     final remotePeers = <RemoteDeviceMedia>[];
@@ -272,11 +244,7 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
       }
     }
 
-    return <RemoteDeviceMedia>[
-      localDevice,
-      ...remotePeers,
-      if (_includeSimulatedDevices) ..._simulatedPool.devices,
-    ];
+    return <RemoteDeviceMedia>[localDevice, ...remotePeers];
   }
 
   void _rebuildCarousel() {
@@ -340,17 +308,10 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
       if (!node.isRunning && widget.autoStartServices) {
         await _startMeshNode();
       }
-      _pairingSession = node.startPairingSession();
       final ips = await ZyncMeshNode.listLocalIpv4Addresses();
       if (mounted) {
         _localIps = ips;
-        if (_localIps.isNotEmpty && !_localIps.contains(_selectedQrHost)) {
-          _selectedQrHost = _localIps.first;
-        }
       }
-    } else if (_activePanel == _DesktopPanel.pairing) {
-      node?.cancelPairingSession();
-      _pairingSession = null;
     }
 
     if (!mounted) {
@@ -371,6 +332,7 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
           await _desktopShell.setCompactSize(width: 390, height: 390);
         }
       case _DesktopPanel.pairing:
+        await _desktopShell.setCompactSize(width: 410, height: 520);
       case _DesktopPanel.settings:
         await _desktopShell.setCompactSize(width: 410, height: 490);
     }
@@ -381,15 +343,6 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
     RemoteMediaAction action, {
     Duration? seekPosition,
   }) async {
-    if (_simulatedPool.contains(device.deviceId)) {
-      _simulatedPool.performAction(
-        device.deviceId,
-        action,
-        seekPosition: seekPosition,
-      );
-      return;
-    }
-
     final node = _meshNode;
     if (node != null) {
       await node.sendCommand(device.deviceId, action, position: seekPosition);
@@ -418,35 +371,6 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
     }
   }
 
-  Future<void> _openMeshPairDialog() async {
-    final node = _meshNode;
-    if (node == null) {
-      return;
-    }
-    if (!node.isRunning && widget.autoStartServices) {
-      await _startMeshNode();
-    }
-    final ips = await ZyncMeshNode.listLocalIpv4Addresses();
-    if (!mounted) {
-      return;
-    }
-    final paired = await showDialog<bool>(
-      context: context,
-      builder: (_) => MeshPairingDialog(
-        meshNode: node,
-        availableAddresses: ips,
-        initialTabIndex: 1,
-        strings: widget.strings,
-      ),
-    );
-    if (paired == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(widget.strings.pairSuccessMessage)),
-      );
-      await _openPanel(_DesktopPanel.media);
-    }
-  }
-
   void _appendLog(String entry) {
     if (!mounted) {
       return;
@@ -457,6 +381,44 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
         _logs.removeRange(8, _logs.length);
       }
     });
+  }
+
+  Future<void> _confirmLeaveNetwork() async {
+    final s = widget.strings;
+    final theme = Theme.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(s.leaveNetworkTitle),
+        content: Text(s.leaveNetworkConfirmBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(s.cancelAction),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(s.leaveNetworkAction),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    await _meshNode?.leaveMesh();
+    if (!mounted) {
+      return;
+    }
+    if (_activePanel == _DesktopPanel.settings) {
+      unawaited(_openPanel(_DesktopPanel.media));
+    }
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(s.leftNetworkMessage)));
   }
 
   String _peerStatusLabel(PeerConnectionStatus status, AppStrings s) {
@@ -481,8 +443,6 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
     unawaited(_mediaSub?.cancel());
     unawaited(_peersSub?.cancel());
     unawaited(_logSub?.cancel());
-    unawaited(_simSub?.cancel());
-    unawaited(_simulatedPool.dispose());
     if (_ownsMeshNode) {
       final node = _meshNode;
       if (node != null) {
@@ -562,6 +522,19 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
                     size: 18,
                   ),
                 ),
+                if (_meshPeers.isNotEmpty)
+                  IconButton(
+                    tooltip: s.leaveNetworkAction,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _initializing
+                        ? null
+                        : () => unawaited(_confirmLeaveNetwork()),
+                    icon: Icon(
+                      Icons.logout,
+                      size: 18,
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
                 IconButton(
                   tooltip: s.addDeviceAction,
                   visualDensity: VisualDensity.compact,
@@ -674,131 +647,26 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
   }
 
   Widget _buildPairingPanel(AppStrings s, ThemeData theme) {
-    final tls = _tlsIdentity;
-    final identity = _localIdentity;
     final node = _meshNode;
-    final session = _pairingSession ?? node?.startPairingSession();
-    final port = node?.boundPort ?? defaultZyncPort;
-
-    if (tls == null || identity == null || session == null) {
+    if (node == null) {
       return const Center(child: CircularProgressIndicator());
     }
-
-    final addressOptions = <String>[
-      ..._localIps,
-      if (!_localIps.contains('127.0.0.1')) '127.0.0.1',
-    ];
-    if (!addressOptions.contains(_selectedQrHost)) {
-      _selectedQrHost = addressOptions.first;
-    }
-
-    final payload = PairingPayload(
-      host: _selectedQrHost,
-      port: port,
-      code: session.code,
-      fingerprintSha256: tls.fingerprintSha256,
-      serverId: identity.deviceId,
-      serverName: identity.deviceName,
-    );
-    final formattedCode =
-        '${session.code.substring(0, 3)} ${session.code.substring(3)}';
-
-    return ListView(
-      padding: const EdgeInsets.all(14),
-      children: [
-        Text(s.shareThisDeviceTab, style: theme.textTheme.titleSmall),
-        const SizedBox(height: 6),
-        Text(s.shareDeviceInstruction, style: theme.textTheme.bodySmall),
-        const SizedBox(height: 10),
-        if (addressOptions.length > 1) ...[
-          DropdownButtonFormField<String>(
-            initialValue: _selectedQrHost,
-            decoration: InputDecoration(
-              labelText: s.pairHostAddressLabel,
-              border: const OutlineInputBorder(),
-              isDense: true,
-            ),
-            items: addressOptions
-                .map(
-                  (ip) => DropdownMenuItem<String>(value: ip, child: Text(ip)),
-                )
-                .toList(growable: false),
-            onChanged: (value) {
-              if (value != null) {
-                setState(() {
-                  _selectedQrHost = value;
-                });
-              }
-            },
-          ),
-          const SizedBox(height: 10),
-        ],
-        Center(
-          child: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: QrImageView(
-              data: payload.toQrString(),
-              version: QrVersions.auto,
-              size: 168,
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Center(
-          child: SelectableText(
-            formattedCode,
-            style: theme.textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.bold,
-              letterSpacing: 3,
-            ),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Center(
-          child: Text(
-            '${s.certFingerprintLabel}: ${formatFingerprintShort(tls.fingerprintSha256)}',
-            style: theme.textTheme.labelSmall,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            TextButton(
-              onPressed: () {
-                setState(() {
-                  _pairingSession = _meshNode?.startPairingSession();
-                });
-              },
-              child: Text(s.regenerateCodeAction),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.tonal(
-              onPressed: () {
-                unawaited(
-                  Clipboard.setData(ClipboardData(text: payload.toQrString())),
-                );
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(s.pairCodeCopiedMessage)),
-                );
-              },
-              child: Text(s.copyPairCodeAction),
-            ),
-          ],
-        ),
-        const Divider(height: 24),
-        Text(s.pairWithDeviceTab, style: theme.textTheme.titleSmall),
-        const SizedBox(height: 6),
-        OutlinedButton.icon(
-          onPressed: () => unawaited(_openMeshPairDialog()),
-          icon: const Icon(Icons.link),
-          label: Text(s.pairWithDeviceTab),
-        ),
-      ],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+      child: MeshPairingView(
+        meshNode: node,
+        availableAddresses: _localIps,
+        initialTabIndex: 0,
+        strings: s,
+        onPaired: () {
+          if (!mounted) {
+            return;
+          }
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(s.pairSuccessMessage)));
+          unawaited(_openPanel(_DesktopPanel.media));
+        },
+      ),
     );
   }
 
@@ -821,18 +689,6 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
             }
             setState(() {
               _launchAtStartupEnabled = ok ? value : _launchAtStartupEnabled;
-            });
-          },
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(s.includeSimulatedDevices),
-          subtitle: Text(s.includeSimulatedDevicesHint),
-          value: _includeSimulatedDevices,
-          onChanged: (value) {
-            setState(() {
-              _includeSimulatedDevices = value;
-              _rebuildCarousel();
             });
           },
         ),
@@ -909,6 +765,17 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
                 ),
               ),
             ),
+        if (_meshPeers.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: theme.colorScheme.error,
+            ),
+            onPressed: () => unawaited(_confirmLeaveNetwork()),
+            icon: const Icon(Icons.logout, size: 18),
+            label: Text(s.leaveNetworkAction),
+          ),
+        ],
         const Divider(height: 24),
         Text(s.activityLogTitle, style: theme.textTheme.titleSmall),
         const SizedBox(height: 6),

@@ -14,7 +14,6 @@ import '../../platform/android/android_media_controller.dart';
 import '../../platform/android/android_notification_bridge.dart';
 import '../pairing/mesh_pairing_dialog.dart';
 import '../prototype/carousel_state.dart';
-import '../prototype/simulated_devices.dart';
 import 'remote_device_card.dart';
 
 /// Stage 4 Android remote-control screen: vertical list of devices,
@@ -62,7 +61,6 @@ class _AndroidRemoteScreenState extends State<AndroidRemoteScreen>
   late final ZyncStorage _storage;
   late final MdnsService _mdnsService;
   late final AndroidNotificationBridge _bridge;
-  late final SimulatedDevicePool _simulatedPool;
   late final MediaController _localMediaController;
   late final bool _ownsMediaController;
   late final bool _ownsMdns;
@@ -75,14 +73,12 @@ class _AndroidRemoteScreenState extends State<AndroidRemoteScreen>
 
   StreamSubscription<List<MeshPeerState>>? _peersSub;
   StreamSubscription<List<DiscoveredHost>>? _mdnsSub;
-  StreamSubscription<List<RemoteDeviceMedia>>? _simSub;
   StreamSubscription<AndroidNotificationAction>? _actionSub;
   Timer? _progressTicker;
 
   List<MeshPeerState> _meshPeers = const <MeshPeerState>[];
   List<DiscoveredHost> _discoveredHosts = const <DiscoveredHost>[];
   NotificationVariant _selectedVariant = NotificationVariant.variantB;
-  bool _includeSimulatedDevices = false;
   bool _notificationActive = false;
   bool _mediaAccessGranted = true;
   bool _initializing = true;
@@ -104,19 +100,8 @@ class _AndroidRemoteScreenState extends State<AndroidRemoteScreen>
     _ownsMeshNode = widget.meshNode == null;
     _ownsMediaController = widget.mediaController == null;
     _localMediaController = widget.mediaController ?? NoOpMediaController();
-    _simulatedPool = SimulatedDevicePool();
 
     _carousel = DeviceCarouselState(devices: _buildNotificationDeviceList());
-
-    _simSub = _simulatedPool.stream.listen((_) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _rebuildCarousel();
-      });
-      unawaited(_syncNotificationIfActive());
-    });
 
     _actionSub = _bridge.actions.listen((action) {
       unawaited(_handleNotificationAction(action));
@@ -139,6 +124,12 @@ class _AndroidRemoteScreenState extends State<AndroidRemoteScreen>
     if (state == AppLifecycleState.resumed) {
       unawaited(_refreshNotificationStatus());
       unawaited(_refreshMediaAccessStatus());
+      final node = _meshNode;
+      if (node != null && !node.isRunning && widget.autoStartServices) {
+        unawaited(
+          node.start(port: defaultZyncPort).catchError((Object _) => -1),
+        );
+      }
     }
   }
 
@@ -278,9 +269,7 @@ class _AndroidRemoteScreenState extends State<AndroidRemoteScreen>
       _rebuildCarousel();
     });
 
-    if (hadRevokedTransition &&
-        !hasActiveRemotePeers &&
-        !_includeSimulatedDevices) {
+    if (hadRevokedTransition && !hasActiveRemotePeers) {
       unawaited(_stopNotification());
       return;
     }
@@ -334,13 +323,10 @@ class _AndroidRemoteScreenState extends State<AndroidRemoteScreen>
   }
 
   List<RemoteDeviceMedia> _buildNotificationDeviceList() {
-    final remoteDevices = _meshPeers
+    return _meshPeers
         .where((p) => p.status != PeerConnectionStatus.revoked)
-        .map(_displayDeviceForPeer);
-    return <RemoteDeviceMedia>[
-      ...remoteDevices,
-      if (_includeSimulatedDevices) ..._simulatedPool.devices,
-    ];
+        .map(_displayDeviceForPeer)
+        .toList(growable: false);
   }
 
   void _rebuildCarousel() {
@@ -458,11 +444,7 @@ class _AndroidRemoteScreenState extends State<AndroidRemoteScreen>
     RemoteMediaAction action, {
     Duration? position,
   }) async {
-    if (_simulatedPool.contains(targetId)) {
-      _simulatedPool.performAction(targetId, action, seekPosition: position);
-    } else {
-      await _meshNode?.sendCommand(targetId, action, position: position);
-    }
+    await _meshNode?.sendCommand(targetId, action, position: position);
   }
 
   Future<void> _handleDismissAndRevoke() async {
@@ -481,7 +463,6 @@ class _AndroidRemoteScreenState extends State<AndroidRemoteScreen>
       return;
     }
     setState(() {
-      _includeSimulatedDevices = false;
       _notificationActive = false;
       _rebuildCarousel();
     });
@@ -562,6 +543,45 @@ class _AndroidRemoteScreenState extends State<AndroidRemoteScreen>
       case PeerConnectionStatus.revoked:
         return s.statusRevoked;
     }
+  }
+
+  Future<void> _confirmLeaveNetwork({bool popSheet = false}) async {
+    final s = widget.strings;
+    final theme = Theme.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(s.leaveNetworkTitle),
+        content: Text(s.leaveNetworkConfirmBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(s.cancelAction),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(s.leaveNetworkAction),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    if (popSheet) {
+      Navigator.of(context).pop();
+    }
+    await _meshNode?.leaveMesh();
+    await _stopNotification();
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(s.leftNetworkMessage)));
   }
 
   Future<void> _openSettingsSheet() async {
@@ -731,21 +751,21 @@ class _AndroidRemoteScreenState extends State<AndroidRemoteScreen>
                         ],
                       ),
                     ],
-                    const Divider(height: 24),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(s.includeSimulatedDevices),
-                      subtitle: Text(s.includeSimulatedDevicesHint),
-                      value: _includeSimulatedDevices,
-                      onChanged: (value) {
-                        setState(() {
-                          _includeSimulatedDevices = value;
-                          _rebuildCarousel();
-                        });
-                        setSheetState(() {});
-                        unawaited(_syncNotificationIfActive());
-                      },
-                    ),
+                    if (_meshPeers.isNotEmpty) ...[
+                      const Divider(height: 24),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: theme.colorScheme.error,
+                          ),
+                          onPressed: () =>
+                              unawaited(_confirmLeaveNetwork(popSheet: true)),
+                          icon: const Icon(Icons.logout),
+                          label: Text(s.leaveNetworkAction),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -763,9 +783,7 @@ class _AndroidRemoteScreenState extends State<AndroidRemoteScreen>
     _progressTicker?.cancel();
     unawaited(_peersSub?.cancel());
     unawaited(_mdnsSub?.cancel());
-    unawaited(_simSub?.cancel());
     unawaited(_actionSub?.cancel());
-    unawaited(_simulatedPool.dispose());
     if (_ownsMediaController) {
       unawaited(_localMediaController.dispose());
     }
@@ -791,10 +809,7 @@ class _AndroidRemoteScreenState extends State<AndroidRemoteScreen>
     final node = _meshNode;
     final activeNotificationId = _carousel.activeDevice?.deviceId;
     final showPin = _carousel.devices.length > 1;
-    final simulatedDevices = _includeSimulatedDevices
-        ? _simulatedPool.devices
-        : const <RemoteDeviceMedia>[];
-    final hasAnyDevice = _meshPeers.isNotEmpty || simulatedDevices.isNotEmpty;
+    final hasAnyDevice = _meshPeers.isNotEmpty;
     final needsNotificationPermission =
         !_notificationStatus.postNotificationsGranted ||
         !_notificationStatus.notificationsEnabled;
@@ -805,6 +820,14 @@ class _AndroidRemoteScreenState extends State<AndroidRemoteScreen>
       appBar: AppBar(
         title: Text(s.remoteScreenTitle),
         actions: [
+          if (_meshPeers.isNotEmpty)
+            IconButton(
+              tooltip: s.leaveNetworkAction,
+              onPressed: _initializing
+                  ? null
+                  : () => unawaited(_confirmLeaveNetwork()),
+              icon: const Icon(Icons.logout),
+            ),
           IconButton(
             tooltip: s.shareThisDeviceTab,
             onPressed: _initializing
@@ -948,28 +971,6 @@ class _AndroidRemoteScreenState extends State<AndroidRemoteScreen>
                         : () => unawaited(
                             node.removePeer(peerState.peer.deviceId),
                           ),
-                    strings: s,
-                  ),
-                for (final simDevice in simulatedDevices)
-                  RemoteDeviceCard(
-                    key: ValueKey<String>(simDevice.deviceId),
-                    device: simDevice,
-                    platform: 'simulated',
-                    status: PeerConnectionStatus.connected,
-                    isActiveInNotification:
-                        simDevice.deviceId == activeNotificationId,
-                    showNotificationPin: showPin,
-                    onPinToNotification: () =>
-                        _selectNotificationDevice(simDevice.deviceId),
-                    onCommand: (action, {Duration? position}) {
-                      unawaited(
-                        _dispatchDeviceCommand(
-                          simDevice.deviceId,
-                          action,
-                          position: position,
-                        ),
-                      );
-                    },
                     strings: s,
                   ),
               ],
