@@ -832,10 +832,12 @@ class ZyncMeshNode {
           conn,
           const RevokedMessage(reason: 'Device access was revoked by peer.'),
         );
+        conn.peerId = null;
         await _disposeConnection(
           conn,
           closeCode: wsCloseCodeRevoked,
           reason: 'Revoked',
+          graceful: true,
         );
       }
     }
@@ -898,10 +900,12 @@ class ZyncMeshNode {
             ),
           );
         }
+        conn.peerId = null;
         await _disposeConnection(
           conn,
           closeCode: wsCloseCodeLeft,
           reason: 'Left network',
+          graceful: true,
         );
       }
     }
@@ -1776,11 +1780,14 @@ class ZyncMeshNode {
     }
 
     if (closeCode == wsCloseCodeLeft) {
+      _peerRuntimes.remove(peerId);
       runtime.reconnectTimer?.cancel();
       runtime.reconnectTimer = null;
-      runtime.status = PeerConnectionStatus.offline;
+      runtime.activeConnection = null;
       runtime.media = null;
+      unawaited(_persistAllPeers());
       _emitPeers();
+      _emitLog('Peer ${runtime.record.deviceName} left the network.');
       return;
     }
 
@@ -2114,8 +2121,29 @@ class ZyncMeshNode {
     _MeshConnection conn, {
     int? closeCode,
     String? reason,
+    bool graceful = false,
   }) async {
     _allConnections.remove(conn);
+    if (graceful) {
+      try {
+        if (closeCode != null) {
+          await conn.socket.close(closeCode, reason);
+        } else {
+          await conn.socket.close();
+        }
+        await conn.socket.done.timeout(
+          const Duration(milliseconds: 250),
+          onTimeout: () => null,
+        );
+      } catch (_) {}
+      final sub = conn.subscription;
+      conn.subscription = null;
+      if (sub != null) {
+        await sub.cancel();
+      }
+      conn.httpClient?.close();
+      return;
+    }
     final sub = conn.subscription;
     conn.subscription = null;
     if (sub != null) {
