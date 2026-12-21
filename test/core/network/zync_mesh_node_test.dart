@@ -140,11 +140,34 @@ Future<void> _waitForPeers(
   ZyncMeshNode node,
   bool Function(List<MeshPeerState>) predicate, {
   Duration timeout = const Duration(seconds: 5),
+  String label = '',
+  List<String>? logs,
 }) async {
   if (predicate(node.peers)) {
     return;
   }
-  await node.peersStream.firstWhere(predicate).timeout(timeout);
+  await node.peersStream
+      .firstWhere(predicate)
+      .timeout(
+        timeout,
+        onTimeout: () {
+          final snapshot = node.peers
+              .map(
+                (p) =>
+                    '${p.peer.deviceId}:${p.status.name}'
+                    '(${p.peer.lastHost}:${p.peer.port})',
+              )
+              .join(', ');
+          final logTail = logs == null || logs.isEmpty
+              ? '(no logs)'
+              : logs.reversed.take(12).toList().reversed.join(' | ');
+          throw TimeoutException(
+            'Timed out waiting for [$label] on ${node.localIdentity.deviceId}. '
+            'peers=[$snapshot] logs=[$logTail]',
+            timeout,
+          );
+        },
+      );
 }
 
 void main() {
@@ -606,7 +629,17 @@ void main() {
       initialState: _sampleState('Track C'),
     );
 
+    final logsA = <String>[];
+    final logsB = <String>[];
+    final logsC = <String>[];
+    final subA = a.node.logStream.listen(logsA.add);
+    final subB = b.node.logStream.listen(logsB.add);
+    final subC = c.node.logStream.listen(logsC.add);
+
     addTearDown(() async {
+      await subA.cancel();
+      await subB.cancel();
+      await subC.cancel();
       await a.node.dispose();
       await b.node.dispose();
       await c.node.dispose();
@@ -633,12 +666,18 @@ void main() {
       expectedFingerprintSha256: a.node.tlsIdentity.fingerprintSha256,
     );
 
-    for (final entry in [a, b, c]) {
+    for (final (name, entry, logs) in [
+      ('a', a, logsA),
+      ('b', b, logsB),
+      ('c', c, logsC),
+    ]) {
       await _waitForPeers(
         entry.node,
         (list) =>
             list.length == 2 &&
             list.every((p) => p.status == PeerConnectionStatus.connected),
+        label: 'initial-mesh-$name',
+        logs: logs,
       );
     }
 
@@ -652,6 +691,8 @@ void main() {
           list.length == 1 &&
           list.first.peer.deviceId == 'lv-b' &&
           list.first.status == PeerConnectionStatus.connected,
+      label: 'after-leave-a',
+      logs: logsA,
     );
     await _waitForPeers(
       b.node,
@@ -659,6 +700,8 @@ void main() {
           list.length == 1 &&
           list.first.peer.deviceId == 'lv-a' &&
           list.first.status == PeerConnectionStatus.connected,
+      label: 'after-leave-b',
+      logs: logsB,
     );
 
     // Remaining A <-> B mesh continues working.
@@ -675,13 +718,19 @@ void main() {
       expectedFingerprintSha256: a.node.tlsIdentity.fingerprintSha256,
     );
 
-    for (final entry in [a, b, c]) {
+    for (final (name, entry, logs) in [
+      ('a', a, logsA),
+      ('b', b, logsB),
+      ('c', c, logsC),
+    ]) {
       await _waitForPeers(
         entry.node,
         (list) =>
             list.length == 2 &&
             list.every((p) => p.status == PeerConnectionStatus.connected),
         timeout: const Duration(seconds: 8),
+        label: 'rejoin-mesh-$name',
+        logs: logs,
       );
     }
   });
