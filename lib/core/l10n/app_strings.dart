@@ -128,6 +128,9 @@ class AppStrings {
     required this.leaveNetworkTitle,
     required this.leaveNetworkConfirmBody,
     required this.leftNetworkMessage,
+    required this.volumeLabel,
+    required this.volumeUpTooltip,
+    required this.volumeDownTooltip,
   });
 
   /// Default English string bundle.
@@ -261,7 +264,10 @@ class AppStrings {
       leaveNetworkAction = 'Leave network',
       leaveNetworkTitle = 'Leave network?',
       leaveNetworkConfirmBody = 'Disconnect and remove all paired devices from this device. Other devices will remain connected to each other.',
-      leftNetworkMessage = 'Left the network.';
+      leftNetworkMessage = 'Left the network.',
+      volumeLabel = 'Vol',
+      volumeUpTooltip = 'Volume up',
+      volumeDownTooltip = 'Volume down';
 
   /// Active string bundle used by the application.
   static const AppStrings current = AppStrings.en();
@@ -643,4 +649,13 @@ class AppStrings {
 
   /// Snackbar message shown after leaving the mesh network.
   final String leftNetworkMessage;
+
+  /// Short label prefix shown with current volume percentage.
+  final String volumeLabel;
+
+  /// Tooltip for raising volume.
+  final String volumeUpTooltip;
+
+  /// Tooltip for lowering volume.
+  final String volumeDownTooltip;
 }

@@ -60,6 +60,20 @@ class _FakeMediaController implements MediaController {
   }
 
   @override
+  Future<void> volumeUp() async {
+    commands.add('volumeUp');
+    final nextVol = ((_state.volumePercent ?? 50) + 5).clamp(0, 100);
+    emit(_state.copyWith(volumePercent: nextVol));
+  }
+
+  @override
+  Future<void> volumeDown() async {
+    commands.add('volumeDown');
+    final nextVol = ((_state.volumePercent ?? 50) - 5).clamp(0, 100);
+    emit(_state.copyWith(volumePercent: nextVol));
+  }
+
+  @override
   Future<void> dispose() async {
     await _controller.close();
   }
@@ -126,6 +140,7 @@ MediaState _sampleState(String title, {List<int>? art}) {
     duration: const Duration(minutes: 3),
     updatedAtUtc: null,
     artworkBytes: art == null ? null : Uint8List.fromList(art),
+    volumePercent: 50,
     capabilities: const MediaCapabilities(
       canPlay: true,
       canPause: true,
@@ -332,9 +347,20 @@ void main() {
       isTrue,
     );
     expect(await b.node.sendCommand('node-c', RemoteMediaAction.next), isTrue);
-    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(
+      await a.node.sendCommand('node-b', RemoteMediaAction.volumeUp),
+      isTrue,
+    );
+    expect(
+      await c.node.sendCommand('node-b', RemoteMediaAction.volumeDown),
+      isTrue,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 200));
 
-    expect(b.media.commands, containsAll(<String>['pause', 'seek:45000']));
+    expect(
+      b.media.commands,
+      containsAll(<String>['pause', 'seek:45000', 'volumeUp', 'volumeDown']),
+    );
     expect(a.media.commands, contains('pause'));
     expect(c.media.commands, contains('next'));
 

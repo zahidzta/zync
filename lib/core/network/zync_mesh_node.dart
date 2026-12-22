@@ -2013,6 +2013,10 @@ class ZyncMeshNode {
             Duration(milliseconds: positionMs < 0 ? 0 : positionMs),
           );
         }
+      case RemoteMediaAction.volumeUp:
+        await _mediaController.volumeUp();
+      case RemoteMediaAction.volumeDown:
+        await _mediaController.volumeDown();
     }
   }
 

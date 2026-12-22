@@ -22,6 +22,7 @@ class _TestMediaController implements MediaController {
   final StreamController<MediaState> _controller =
       StreamController<MediaState>.broadcast();
   final MediaState _state;
+  final List<String> commands = <String>[];
 
   @override
   Stream<MediaState> get stateStream => _controller.stream;
@@ -30,19 +31,39 @@ class _TestMediaController implements MediaController {
   MediaState get currentState => _state;
 
   @override
-  Future<void> play() async {}
+  Future<void> play() async {
+    commands.add('play');
+  }
 
   @override
-  Future<void> pause() async {}
+  Future<void> pause() async {
+    commands.add('pause');
+  }
 
   @override
-  Future<void> next() async {}
+  Future<void> next() async {
+    commands.add('next');
+  }
 
   @override
-  Future<void> previous() async {}
+  Future<void> previous() async {
+    commands.add('previous');
+  }
 
   @override
-  Future<void> seek(Duration position) async {}
+  Future<void> seek(Duration position) async {
+    commands.add('seek:${position.inMilliseconds}');
+  }
+
+  @override
+  Future<void> volumeUp() async {
+    commands.add('volumeUp');
+  }
+
+  @override
+  Future<void> volumeDown() async {
+    commands.add('volumeDown');
+  }
 
   @override
   Future<void> dispose() async {
@@ -162,6 +183,7 @@ void main() {
           position: Duration(seconds: 30),
           duration: Duration(minutes: 3),
           updatedAtUtc: null,
+          volumePercent: 65,
           capabilities: MediaCapabilities(
             canPlay: true,
             canPause: true,
@@ -204,7 +226,20 @@ void main() {
       }
 
       expect(find.text('Desktop Track'), findsOneWidget);
+      expect(find.text('Vol 65%'), findsOneWidget);
       expect(find.byType(Slider), findsOneWidget);
+      expect(
+        find.byTooltip(AppStrings.current.volumeDownTooltip),
+        findsOneWidget,
+      );
+      expect(
+        find.byTooltip(AppStrings.current.volumeUpTooltip),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip(AppStrings.current.volumeUpTooltip));
+      await tester.pump();
+      await tester.tap(find.byTooltip(AppStrings.current.volumeDownTooltip));
+      await tester.pump();
       expect(
         find.byTooltip(AppStrings.current.nextDeviceTooltip),
         findsNothing,
@@ -310,6 +345,7 @@ void main() {
               position: Duration(seconds: 5),
               duration: Duration(minutes: 2),
               updatedAtUtc: null,
+              volumePercent: 80,
               capabilities: MediaCapabilities(
                 canPlay: true,
                 canPause: true,
@@ -373,14 +409,50 @@ void main() {
       expect(find.text(AppStrings.current.remoteScreenTitle), findsOneWidget);
       expect(find.text('WinHost'), findsOneWidget);
       expect(find.text('Live Host Song'), findsOneWidget);
+      expect(find.text('Vol 80%'), findsOneWidget);
       expect(find.byType(Slider), findsOneWidget);
+
+      final initialNotifCall = methodCalls.firstWhere(
+        (c) => c.method == 'startOrUpdateNotification',
+      );
+      final initialArgs = initialNotifCall.arguments as Map<Object?, Object?>;
+      final initialDevices = initialArgs['devices'] as List<Object?>;
+      expect(
+        (initialDevices.first as Map<Object?, Object?>)['volumePercent'],
+        80,
+      );
 
       // Tapping Pause in the vertical list card dispatches command to win-1.
       await tester.tap(find.text(AppStrings.current.pauseAction));
       await tester.pump();
-      expect(fakeMesh.sentCommands, hasLength(1));
-      expect(fakeMesh.sentCommands.first.$1, 'win-1');
-      expect(fakeMesh.sentCommands.first.$2, RemoteMediaAction.togglePlayPause);
+      await tester.tap(find.byTooltip(AppStrings.current.volumeDownTooltip));
+      await tester.pump();
+      await tester.tap(find.byTooltip(AppStrings.current.volumeUpTooltip));
+      await tester.pump();
+      expect(fakeMesh.sentCommands, hasLength(3));
+      expect(fakeMesh.sentCommands[0].$1, 'win-1');
+      expect(fakeMesh.sentCommands[0].$2, RemoteMediaAction.togglePlayPause);
+      expect(fakeMesh.sentCommands[1].$2, RemoteMediaAction.volumeDown);
+      expect(fakeMesh.sentCommands[2].$2, RemoteMediaAction.volumeUp);
+
+      // Notification volumeUp action dispatches to win-1.
+      await tester.runAsync(() async {
+        await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(
+              channel.name,
+              const StandardMethodCodec().encodeMethodCall(
+                const MethodCall('onNotificationAction', <String, Object?>{
+                  'action': 'volumeUp',
+                  'deviceId': 'win-1',
+                }),
+              ),
+              (_) {},
+            );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(fakeMesh.sentCommands, hasLength(4));
+      expect(fakeMesh.sentCommands[3].$2, RemoteMediaAction.volumeUp);
 
       // Opening Settings shows Variant B and Variant C options, without simulated devices.
       await tester.tap(find.byTooltip(AppStrings.current.settingsTitle));

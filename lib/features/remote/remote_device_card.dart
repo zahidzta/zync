@@ -383,6 +383,32 @@ class _RemoteDeviceCardState extends State<RemoteDeviceCard> {
                   ),
                 ],
               ),
+              const SizedBox(height: 2),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: s.volumeDownTooltip,
+                    onPressed: isInteractive
+                        ? () => widget.onCommand(RemoteMediaAction.volumeDown)
+                        : null,
+                    icon: const Icon(Icons.volume_down),
+                  ),
+                  Text(
+                    media.volumePercent != null
+                        ? '${s.volumeLabel} ${media.volumePercent}%'
+                        : '${s.volumeLabel} --',
+                    style: theme.textTheme.labelMedium,
+                  ),
+                  IconButton(
+                    tooltip: s.volumeUpTooltip,
+                    onPressed: isInteractive
+                        ? () => widget.onCommand(RemoteMediaAction.volumeUp)
+                        : null,
+                    icon: const Icon(Icons.volume_up),
+                  ),
+                ],
+              ),
             ],
           ],
         ),

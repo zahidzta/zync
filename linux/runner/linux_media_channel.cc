@@ -68,6 +68,10 @@ FlValue* LinuxMediaChannel::SnapshotToFlValue(
   fl_value_set_string_take(map, "durationMs",
                            fl_value_new_int(snapshot.duration_ms));
   fl_value_set_string_take(
+      map, "volumePercent",
+      snapshot.volume_percent >= 0 ? fl_value_new_int(snapshot.volume_percent)
+                                   : fl_value_new_null());
+  fl_value_set_string_take(
       map, "updatedAtEpochMs",
       snapshot.has_updated_at ? fl_value_new_int(snapshot.updated_at_epoch_ms)
                               : fl_value_new_null());
@@ -144,6 +148,12 @@ void LinuxMediaChannel::OnMethodCall(FlMethodChannel* channel,
     }
     g_autoptr(FlValue) ok =
         fl_value_new_bool(self->bridge_->Seek(position_ms));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
+  } else if (std::strcmp(method, "volumeUp") == 0) {
+    g_autoptr(FlValue) ok = fl_value_new_bool(self->bridge_->VolumeUp());
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
+  } else if (std::strcmp(method, "volumeDown") == 0) {
+    g_autoptr(FlValue) ok = fl_value_new_bool(self->bridge_->VolumeDown());
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());

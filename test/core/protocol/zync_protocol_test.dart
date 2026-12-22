@@ -72,6 +72,7 @@ void main() {
           duration: const Duration(minutes: 3),
           updatedAtUtc: DateTime.utc(2026, 12, 17, 18, 0, 0),
           artworkBytes: Uint8List.fromList(<int>[1, 2, 3, 4]),
+          volumePercent: 65,
           capabilities: const MediaCapabilities(
             canPlay: true,
             canPause: true,
@@ -94,6 +95,23 @@ void main() {
           decodeZyncMessage(cmdMsg.encode()) as MediaCommandMessage;
       expect(decodedCmd.action, RemoteMediaAction.seek);
       expect(decodedCmd.positionMs, 45000);
+
+      const volUpCmd = MediaCommandMessage(
+        action: RemoteMediaAction.volumeUp,
+        targetDeviceId: 'srv-1',
+      );
+      expect(
+        (decodeZyncMessage(volUpCmd.encode()) as MediaCommandMessage).action,
+        RemoteMediaAction.volumeUp,
+      );
+      const volDownCmd = MediaCommandMessage(
+        action: RemoteMediaAction.volumeDown,
+        targetDeviceId: 'srv-1',
+      );
+      expect(
+        (decodeZyncMessage(volDownCmd.encode()) as MediaCommandMessage).action,
+        RemoteMediaAction.volumeDown,
+      );
 
       const revokedMsg = RevokedMessage(reason: 'revoked');
       expect(

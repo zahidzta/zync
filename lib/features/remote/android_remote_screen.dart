@@ -426,6 +426,8 @@ class _AndroidRemoteScreenState extends State<AndroidRemoteScreen>
       case AndroidNotificationActionKind.next:
       case AndroidNotificationActionKind.previous:
       case AndroidNotificationActionKind.seek:
+      case AndroidNotificationActionKind.volumeUp:
+      case AndroidNotificationActionKind.volumeDown:
         final targetId = event.deviceId ?? _carousel.activeDevice?.deviceId;
         if (targetId == null) {
           return;
@@ -483,6 +485,10 @@ class _AndroidRemoteScreenState extends State<AndroidRemoteScreen>
         return RemoteMediaAction.previous;
       case AndroidNotificationActionKind.seek:
         return RemoteMediaAction.seek;
+      case AndroidNotificationActionKind.volumeUp:
+        return RemoteMediaAction.volumeUp;
+      case AndroidNotificationActionKind.volumeDown:
+        return RemoteMediaAction.volumeDown;
       case AndroidNotificationActionKind.deviceNext:
       case AndroidNotificationActionKind.devicePrev:
       case AndroidNotificationActionKind.dismissAndRevoke:

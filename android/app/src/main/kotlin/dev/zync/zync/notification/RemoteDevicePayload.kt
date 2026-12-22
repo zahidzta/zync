@@ -35,9 +35,15 @@ data class RemoteDevicePayload(
     val canSeek: Boolean,
     val isSimulated: Boolean,
     val artworkBytes: ByteArray?,
+    val volumePercent: Int? = null,
 ) {
     val isPlaying: Boolean
         get() = status == "playing"
+
+    fun artistWithVolume(): String {
+        val vol = volumePercent ?: return artist
+        return if (artist.isNotBlank()) "$artist · Vol $vol%" else "Vol $vol%"
+    }
 
     fun estimatedPositionMs(nowEpochMs: Long = System.currentTimeMillis()): Long {
         if (!isPlaying || updatedAtEpochMs <= 0L) {
@@ -79,6 +85,7 @@ data class RemoteDevicePayload(
             val canSeek = map["canSeek"] as? Boolean ?: false
             val isSimulated = map["isSimulated"] as? Boolean ?: false
             val artworkBytes = map["artworkBytes"] as? ByteArray
+            val volumePercent = (map["volumePercent"] as? Number)?.toInt()?.coerceIn(0, 100)
 
             return RemoteDevicePayload(
                 deviceId = deviceId,
@@ -96,6 +103,7 @@ data class RemoteDevicePayload(
                 canSeek = canSeek,
                 isSimulated = isSimulated,
                 artworkBytes = artworkBytes,
+                volumePercent = volumePercent,
             )
         }
     }

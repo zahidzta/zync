@@ -1,9 +1,12 @@
 package dev.zync.zync.media
 
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -14,6 +17,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -21,6 +25,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Bridges external Android MediaSession playback state and transport controls
@@ -46,6 +51,12 @@ object ZyncAndroidMediaBridge : MethodChannel.MethodCallHandler, EventChannel.St
     private var lastStateMap: Map<String, Any?> = emptyStateMap()
     private var lastArtworkKey: String? = null
     private var lastArtworkBytes: ByteArray? = null
+    private var volumeReceiverRegistered = false
+    private val volumeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            recomputeAndEmit()
+        }
+    }
 
     private class TrackedController(
         val controller: MediaController,
@@ -67,7 +78,26 @@ object ZyncAndroidMediaBridge : MethodChannel.MethodCallHandler, EventChannel.St
             .apply {
                 setStreamHandler(this@ZyncAndroidMediaBridge)
             }
+        registerVolumeReceiver(context.applicationContext)
         refreshSessionsFromManager(context.applicationContext)
+    }
+
+    private fun registerVolumeReceiver(context: Context) {
+        if (volumeReceiverRegistered) {
+            return
+        }
+        try {
+            val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+            ContextCompat.registerReceiver(
+                context,
+                volumeReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            volumeReceiverRegistered = true
+        } catch (_: Exception) {
+            // Ignore registration failures on restricted devices.
+        }
     }
 
     fun isNotificationAccessGranted(context: Context): Boolean {
@@ -197,7 +227,46 @@ object ZyncAndroidMediaBridge : MethodChannel.MethodCallHandler, EventChannel.St
                 result.success(dispatchTransportCommand(context) { it.seekTo(clamped) })
             }
 
+            "volumeUp" -> {
+                result.success(adjustMusicVolume(context, AudioManager.ADJUST_RAISE))
+            }
+
+            "volumeDown" -> {
+                result.success(adjustMusicVolume(context, AudioManager.ADJUST_LOWER))
+            }
+
             else -> result.notImplemented()
+        }
+    }
+
+    private fun readMusicVolumePercent(context: Context?): Int? {
+        if (context == null) {
+            return null
+        }
+        return try {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                ?: return null
+            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            if (maxVol <= 0) {
+                return null
+            }
+            val currentVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            ((currentVol * 100.0) / maxVol.toDouble()).roundToInt().coerceIn(0, 100)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun adjustMusicVolume(context: Context, direction: Int): Boolean {
+        acquireBriefWakeLock(context)
+        return try {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                ?: return false
+            audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
+            recomputeAndEmit()
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -324,6 +393,7 @@ object ZyncAndroidMediaBridge : MethodChannel.MethodCallHandler, EventChannel.St
             "durationMs" to durationMs,
             "updatedAtEpochMs" to updatedAtEpochMs,
             "artworkBytes" to artworkBytes,
+            "volumePercent" to readMusicVolumePercent(appContext),
             "capabilities" to mapOf(
                 "canPlay" to canPlay,
                 "canPause" to canPause,
@@ -413,6 +483,7 @@ object ZyncAndroidMediaBridge : MethodChannel.MethodCallHandler, EventChannel.St
         "durationMs" to 0L,
         "updatedAtEpochMs" to null,
         "artworkBytes" to null,
+        "volumePercent" to readMusicVolumePercent(appContext),
         "capabilities" to mapOf(
             "canPlay" to false,
             "canPause" to false,

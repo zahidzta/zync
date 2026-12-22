@@ -327,7 +327,7 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
     switch (_activePanel) {
       case _DesktopPanel.media:
         if (_viewMode == DesktopViewMode.carousel) {
-          await _desktopShell.setCompactSize(width: 390, height: 250);
+          await _desktopShell.setCompactSize(width: 390, height: 285);
         } else {
           await _desktopShell.setCompactSize(width: 390, height: 390);
         }
@@ -368,6 +368,10 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
         if (seekPosition != null) {
           await widget.mediaController.seek(seekPosition);
         }
+      case RemoteMediaAction.volumeUp:
+        await widget.mediaController.volumeUp();
+      case RemoteMediaAction.volumeDown:
+        await widget.mediaController.volumeDown();
     }
   }
 
@@ -612,6 +616,12 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
                 seekPosition: pos,
               ),
             ),
+            onVolumeDown: () => unawaited(
+              _dispatchDeviceAction(active, RemoteMediaAction.volumeDown),
+            ),
+            onVolumeUp: () => unawaited(
+              _dispatchDeviceAction(active, RemoteMediaAction.volumeUp),
+            ),
           ),
         ),
       );
@@ -640,6 +650,12 @@ class _WindowsHostScreenState extends State<WindowsHostScreen> {
               RemoteMediaAction.seek,
               seekPosition: pos,
             ),
+          ),
+          onVolumeDown: () => unawaited(
+            _dispatchDeviceAction(device, RemoteMediaAction.volumeDown),
+          ),
+          onVolumeUp: () => unawaited(
+            _dispatchDeviceAction(device, RemoteMediaAction.volumeUp),
           ),
         );
       },

@@ -25,7 +25,9 @@ enum RemoteMediaAction {
   togglePlayPause('togglePlayPause'),
   next('next'),
   previous('previous'),
-  seek('seek');
+  seek('seek'),
+  volumeUp('volumeUp'),
+  volumeDown('volumeDown');
 
   const RemoteMediaAction(this.wireValue);
 
@@ -713,6 +715,7 @@ Map<String, Object?> _mediaStateToJson(MediaState state) {
     'updatedAtEpochMs': state.updatedAtUtc?.millisecondsSinceEpoch,
     if (state.artworkBytes != null && state.artworkBytes!.isNotEmpty)
       'artworkBase64': base64Encode(state.artworkBytes!),
+    if (state.volumePercent != null) 'volumePercent': state.volumePercent,
     'capabilities': <String, Object?>{
       'canPlay': state.capabilities.canPlay,
       'canPause': state.capabilities.canPause,
@@ -751,6 +754,14 @@ MediaState _mediaStateFromJson(Map<String, Object?> json) {
       artworkBytes = null;
     }
   }
+  final rawVolume = json['volumePercent'];
+  int? volumePercent;
+  if (rawVolume != null) {
+    if (rawVolume is! int) {
+      throw const FormatException('volumePercent must be an integer.');
+    }
+    volumePercent = rawVolume.clamp(0, 100);
+  }
   final capsMap = _readMap(json, 'capabilities');
   final capabilities = MediaCapabilities(
     canPlay: _readBool(capsMap, 'canPlay'),
@@ -768,6 +779,7 @@ MediaState _mediaStateFromJson(Map<String, Object?> json) {
     updatedAtUtc: updatedAtUtc,
     capabilities: capabilities,
     artworkBytes: artworkBytes,
+    volumePercent: volumePercent,
   );
 }
 

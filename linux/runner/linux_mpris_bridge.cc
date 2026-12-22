@@ -1,8 +1,11 @@
 #include "linux_mpris_bridge.h"
 
+#include <sys/wait.h>
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 
 namespace zync {
@@ -16,6 +19,25 @@ constexpr const char* kDbusPropertiesInterface =
     "org.freedesktop.DBus.Properties";
 constexpr int kDbusTimeoutMs = 400;
 constexpr gsize kMaxArtworkBytes = 524288;
+constexpr int kVolumeStepPercent = 5;
+
+bool RunCommandCapture(const char* const* argv, std::string* out_stdout) {
+  g_autofree gchar* std_out = nullptr;
+  g_autofree gchar* std_err = nullptr;
+  gint exit_status = 0;
+  g_autoptr(GError) error = nullptr;
+  const gboolean spawned = g_spawn_sync(
+      nullptr, const_cast<gchar**>(argv), nullptr, G_SPAWN_SEARCH_PATH, nullptr,
+      nullptr, &std_out, &std_err, &exit_status, &error);
+  if (!spawned || error != nullptr || !WIFEXITED(exit_status) ||
+      WEXITSTATUS(exit_status) != 0) {
+    return false;
+  }
+  if (out_stdout != nullptr && std_out != nullptr) {
+    *out_stdout = std_out;
+  }
+  return true;
+}
 
 std::string ToLowerAscii(const std::string& input) {
   std::string out = input;
@@ -131,9 +153,15 @@ void LinuxMprisBridge::Start(StateCallback callback) {
 
   RefreshAllPlayers();
   SelectAndEmit(true);
+  volume_poll_timer_id_ =
+      g_timeout_add_seconds(2, &LinuxMprisBridge::OnVolumePollTimer, this);
 }
 
 void LinuxMprisBridge::Stop() {
+  if (volume_poll_timer_id_ != 0) {
+    g_source_remove(volume_poll_timer_id_);
+    volume_poll_timer_id_ = 0;
+  }
   if (connection_ != nullptr) {
     if (name_owner_sub_id_ != 0) {
       g_dbus_connection_signal_unsubscribe(connection_, name_owner_sub_id_);
@@ -202,6 +230,129 @@ bool LinuxMprisBridge::Seek(int64_t position_ms) {
   const int64_t delta_us = (clamped_ms - last_snapshot_.position_ms) * 1000;
   GVariant* params = g_variant_new("(x)", delta_us);
   return CallPlayerMethod("Seek", params);
+}
+
+bool LinuxMprisBridge::VolumeUp() { return AdjustVolume(kVolumeStepPercent); }
+
+bool LinuxMprisBridge::VolumeDown() {
+  return AdjustVolume(-kVolumeStepPercent);
+}
+
+int32_t LinuxMprisBridge::QuerySystemVolumePercent() {
+  std::string output;
+  const char* const pactl_mute_argv[] = {"pactl", "get-sink-mute",
+                                         "@DEFAULT_SINK@", nullptr};
+  if (RunCommandCapture(pactl_mute_argv, &output)) {
+    if (ToLowerAscii(output).find("yes") != std::string::npos) {
+      return 0;
+    }
+    output.clear();
+    const char* const pactl_vol_argv[] = {"pactl", "get-sink-volume",
+                                          "@DEFAULT_SINK@", nullptr};
+    if (RunCommandCapture(pactl_vol_argv, &output)) {
+      const auto pct_pos = output.find('%');
+      if (pct_pos != std::string::npos) {
+        size_t start = pct_pos;
+        while (start > 0 &&
+               std::isdigit(static_cast<unsigned char>(output[start - 1]))) {
+          --start;
+        }
+        if (start < pct_pos) {
+          const int val = std::atoi(output.substr(start, pct_pos - start).c_str());
+          return std::clamp(val, 0, 100);
+        }
+      }
+    }
+  }
+
+  output.clear();
+  const char* const wpctl_vol_argv[] = {"wpctl", "get-volume",
+                                        "@DEFAULT_AUDIO_SINK@", nullptr};
+  if (RunCommandCapture(wpctl_vol_argv, &output)) {
+    if (output.find("[MUTED]") != std::string::npos) {
+      return 0;
+    }
+    const auto colon = output.find(':');
+    if (colon != std::string::npos) {
+      const double raw = std::atof(output.c_str() + colon + 1);
+      return std::clamp(static_cast<int32_t>(std::lround(raw * 100.0)), 0, 100);
+    }
+  }
+
+  return -1;
+}
+
+bool LinuxMprisBridge::AdjustVolume(int delta_percent) {
+  bool adjusted = false;
+  const int32_t current_sys = QuerySystemVolumePercent();
+
+  if (current_sys >= 0) {
+    const int target = std::clamp(current_sys + delta_percent, 0, 100);
+    const std::string target_arg = std::to_string(target) + "%";
+    if (delta_percent > 0) {
+      const char* const unmute_argv[] = {"pactl", "set-sink-mute",
+                                         "@DEFAULT_SINK@", "0", nullptr};
+      RunCommandCapture(unmute_argv, nullptr);
+    }
+    const char* const pactl_set_argv[] = {"pactl", "set-sink-volume",
+                                          "@DEFAULT_SINK@", target_arg.c_str(),
+                                          nullptr};
+    adjusted = RunCommandCapture(pactl_set_argv, nullptr);
+
+    if (!adjusted) {
+      if (delta_percent > 0) {
+        const char* const wpctl_unmute[] = {"wpctl", "set-mute",
+                                            "@DEFAULT_AUDIO_SINK@", "0",
+                                            nullptr};
+        RunCommandCapture(wpctl_unmute, nullptr);
+      }
+      const std::string step_arg =
+          std::to_string(std::abs(delta_percent)) + (delta_percent >= 0 ? "%+" : "%-");
+      const char* const wpctl_set[] = {"wpctl", "set-volume", "-l", "1.0",
+                                       "@DEFAULT_AUDIO_SINK@", step_arg.c_str(),
+                                       nullptr};
+      adjusted = RunCommandCapture(wpctl_set, nullptr);
+    }
+  }
+
+  if (!adjusted && connection_ != nullptr) {
+    if (active_bus_name_.empty()) {
+      RefreshAllPlayers();
+      SelectAndEmit(false);
+    }
+    if (!active_bus_name_.empty()) {
+      const int32_t base =
+          last_snapshot_.volume_percent >= 0 ? last_snapshot_.volume_percent : 50;
+      const double target =
+          std::clamp((base + delta_percent) / 100.0, 0.0, 1.0);
+      g_autoptr(GError) error = nullptr;
+      g_autoptr(GVariant) reply = g_dbus_connection_call_sync(
+          connection_, active_bus_name_.c_str(), kMprisObjectPath,
+          kDbusPropertiesInterface, "Set",
+          g_variant_new("(ssv)", kMprisPlayerInterface, "Volume",
+                        g_variant_new_double(target)),
+          nullptr, G_DBUS_CALL_FLAGS_NONE, kDbusTimeoutMs, nullptr, &error);
+      adjusted = (reply != nullptr && error == nullptr);
+    }
+  }
+
+  if (connection_ != nullptr) {
+    RefreshAllPlayers();
+  }
+  SelectAndEmit(false);
+  return adjusted;
+}
+
+gboolean LinuxMprisBridge::OnVolumePollTimer(gpointer user_data) {
+  auto* self = static_cast<LinuxMprisBridge*>(user_data);
+  if (self == nullptr) {
+    return G_SOURCE_REMOVE;
+  }
+  const int32_t sys_vol = self->QuerySystemVolumePercent();
+  if (sys_vol >= 0 && sys_vol != self->last_snapshot_.volume_percent) {
+    self->SelectAndEmit(false);
+  }
+  return G_SOURCE_CONTINUE;
 }
 
 bool LinuxMprisBridge::CallPlayerMethod(const char* method_name,
@@ -306,6 +457,14 @@ bool LinuxMprisBridge::QueryPlayerInfo(const std::string& bus_name,
   info.snapshot.can_next = ReadBoolProperty(props, "CanGoNext", false);
   info.snapshot.can_previous = ReadBoolProperty(props, "CanGoPrevious", false);
   info.snapshot.can_seek = ReadBoolProperty(props, "CanSeek", false);
+
+  g_autoptr(GVariant) vol_var =
+      g_variant_lookup_value(props, "Volume", G_VARIANT_TYPE_DOUBLE);
+  if (vol_var != nullptr) {
+    const double raw_vol = g_variant_get_double(vol_var);
+    info.snapshot.volume_percent =
+        std::clamp(static_cast<int32_t>(std::lround(raw_vol * 100.0)), 0, 100);
+  }
 
   g_autoptr(GVariant) pos_var =
       g_variant_lookup_value(props, "Position", nullptr);
@@ -418,6 +577,11 @@ void LinuxMprisBridge::SelectAndEmit(bool force_emit) {
     active_track_id_.clear();
     cached_art_url_.clear();
     cached_art_bytes_.clear();
+  }
+
+  const int32_t sys_vol = QuerySystemVolumePercent();
+  if (sys_vol >= 0) {
+    next.volume_percent = sys_vol;
   }
 
   if (force_emit || !has_emitted_ || next != last_snapshot_) {

@@ -2,12 +2,18 @@
 
 #include <windows.h>
 
+#include <endpointvolume.h>
+#include <mmdeviceapi.h>
+
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Media.Control.h>
 #include <winrt/Windows.Storage.Streams.h>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <cwctype>
@@ -29,6 +35,7 @@ using winrt::Windows::Media::Control::
 constexpr int64_t kWindowsToUnixEpochTicks = 116444736000000000LL;
 constexpr int64_t kTicksPerMillisecond = 10000LL;
 constexpr uint32_t kMaxArtworkBytes = 524288;
+constexpr float kVolumeStepScalar = 0.05f;
 
 void CopyHStringToUtf8Buffer(const winrt::hstring& input,
                              char* dest,
@@ -117,8 +124,65 @@ bool SnapshotsEqual(const ZyncGsmtcSnapshot& a,
          a.updated_at_epoch_ms == b.updated_at_epoch_ms &&
          a.can_play == b.can_play && a.can_pause == b.can_pause &&
          a.can_next == b.can_next && a.can_previous == b.can_previous &&
-         a.can_seek == b.can_seek && art_a == art_b;
+         a.can_seek == b.can_seek && a.volume_percent == b.volume_percent &&
+         art_a == art_b;
 }
+
+class VolumeChangeCallback final : public IAudioEndpointVolumeCallback {
+ public:
+  explicit VolumeChangeCallback(std::function<void()> on_change)
+      : on_change_(std::move(on_change)) {}
+
+  void Detach() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    on_change_ = nullptr;
+  }
+
+  IFACEMETHODIMP_(ULONG) AddRef() override {
+    return static_cast<ULONG>(++ref_count_);
+  }
+
+  IFACEMETHODIMP_(ULONG) Release() override {
+    const LONG remaining = --ref_count_;
+    if (remaining == 0) {
+      delete this;
+    }
+    return static_cast<ULONG>(remaining);
+  }
+
+  IFACEMETHODIMP QueryInterface(REFIID riid, void** ppv_object) override {
+    if (ppv_object == nullptr) {
+      return E_POINTER;
+    }
+    if (riid == __uuidof(IUnknown) ||
+        riid == __uuidof(IAudioEndpointVolumeCallback)) {
+      *ppv_object = static_cast<IAudioEndpointVolumeCallback*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv_object = nullptr;
+    return E_NOINTERFACE;
+  }
+
+  IFACEMETHODIMP OnNotify(PAUDIO_VOLUME_NOTIFICATION_DATA) override {
+    std::function<void()> cb;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      cb = on_change_;
+    }
+    if (cb) {
+      cb();
+    }
+    return S_OK;
+  }
+
+ private:
+  ~VolumeChangeCallback() = default;
+
+  std::atomic<LONG> ref_count_{1};
+  std::mutex mutex_;
+  std::function<void()> on_change_;
+};
 
 class GsmtcBridgeImpl {
  public:
@@ -126,6 +190,7 @@ class GsmtcBridgeImpl {
       : callback_(callback), user_data_(user_data) {
     std::memset(&latest_snapshot_, 0, sizeof(latest_snapshot_));
     latest_snapshot_.status = kZyncPlaybackStopped;
+    latest_snapshot_.volume_percent = -1;
     worker_ = std::thread([this]() { WorkerLoop(); });
     EnqueueTask([this]() { InitializeManager(); });
   }
@@ -227,6 +292,53 @@ class GsmtcBridgeImpl {
         });
   }
 
+  bool AdjustVolume(float delta) {
+    bool result = false;
+    std::mutex done_mutex;
+    std::condition_variable done_cv;
+    bool finished = false;
+
+    EnqueueTask([this, delta, &result, &done_mutex, &done_cv, &finished]() {
+      try {
+        if (!EnsureAudioEndpoint()) {
+          result = false;
+        } else {
+          BOOL muted = FALSE;
+          endpoint_volume_->GetMute(&muted);
+          float current = 0.0f;
+          HRESULT hr = endpoint_volume_->GetMasterVolumeLevelScalar(&current);
+          if (FAILED(hr)) {
+            ReleaseAudioEndpoint();
+            if (EnsureAudioEndpoint()) {
+              endpoint_volume_->GetMute(&muted);
+              hr = endpoint_volume_->GetMasterVolumeLevelScalar(&current);
+            }
+          }
+          if (SUCCEEDED(hr)) {
+            if (delta > 0.0f && muted) {
+              endpoint_volume_->SetMute(FALSE, nullptr);
+            }
+            const float target = std::clamp(current + delta, 0.0f, 1.0f);
+            hr = endpoint_volume_->SetMasterVolumeLevelScalar(target, nullptr);
+            result = SUCCEEDED(hr);
+          }
+        }
+      } catch (...) {
+        result = false;
+      }
+      {
+        std::lock_guard<std::mutex> lock(done_mutex);
+        finished = true;
+      }
+      done_cv.notify_one();
+      RefreshSnapshot();
+    });
+
+    std::unique_lock<std::mutex> lock(done_mutex);
+    done_cv.wait(lock, [&finished]() { return finished; });
+    return result;
+  }
+
  private:
   void EnqueueTask(std::function<void()> task) {
     {
@@ -265,6 +377,7 @@ class GsmtcBridgeImpl {
   }
 
   void InitializeManager() {
+    EnsureAudioEndpoint();
     try {
       manager_ = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
                      .get();
@@ -402,6 +515,7 @@ class GsmtcBridgeImpl {
   void RefreshSnapshot() {
     ZyncGsmtcSnapshot next{};
     next.status = kZyncPlaybackStopped;
+    next.volume_percent = QueryVolumePercent();
     std::vector<uint8_t> next_artwork;
 
     if (active_session_) {
@@ -550,7 +664,98 @@ class GsmtcBridgeImpl {
     return result;
   }
 
+  bool EnsureAudioEndpoint() {
+    if (endpoint_volume_ != nullptr) {
+      return true;
+    }
+    if (device_enumerator_ == nullptr) {
+      const HRESULT hr = ::CoCreateInstance(
+          __uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+          __uuidof(IMMDeviceEnumerator),
+          reinterpret_cast<void**>(&device_enumerator_));
+      if (FAILED(hr) || device_enumerator_ == nullptr) {
+        return false;
+      }
+    }
+    if (audio_device_ == nullptr) {
+      const HRESULT hr = device_enumerator_->GetDefaultAudioEndpoint(
+          eRender, eMultimedia, &audio_device_);
+      if (FAILED(hr) || audio_device_ == nullptr) {
+        return false;
+      }
+    }
+    const HRESULT hr = audio_device_->Activate(
+        __uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr,
+        reinterpret_cast<void**>(&endpoint_volume_));
+    if (FAILED(hr) || endpoint_volume_ == nullptr) {
+      audio_device_->Release();
+      audio_device_ = nullptr;
+      return false;
+    }
+    volume_callback_ = new VolumeChangeCallback(
+        [this]() { EnqueueTask([this]() { RefreshSnapshot(); }); });
+    endpoint_volume_->RegisterControlChangeNotify(volume_callback_);
+    return true;
+  }
+
+  void ReleaseAudioEndpoint() {
+    if (volume_callback_ != nullptr) {
+      volume_callback_->Detach();
+    }
+    if (endpoint_volume_ != nullptr) {
+      if (volume_callback_ != nullptr) {
+        endpoint_volume_->UnregisterControlChangeNotify(volume_callback_);
+      }
+      endpoint_volume_->Release();
+      endpoint_volume_ = nullptr;
+    }
+    if (volume_callback_ != nullptr) {
+      volume_callback_->Release();
+      volume_callback_ = nullptr;
+    }
+    if (audio_device_ != nullptr) {
+      audio_device_->Release();
+      audio_device_ = nullptr;
+    }
+    if (device_enumerator_ != nullptr) {
+      device_enumerator_->Release();
+      device_enumerator_ = nullptr;
+    }
+  }
+
+  int32_t QueryVolumePercent() {
+    if (!EnsureAudioEndpoint()) {
+      return -1;
+    }
+    BOOL muted = FALSE;
+    float scalar = 0.0f;
+    HRESULT hr = endpoint_volume_->GetMute(&muted);
+    if (SUCCEEDED(hr)) {
+      hr = endpoint_volume_->GetMasterVolumeLevelScalar(&scalar);
+    }
+    if (FAILED(hr)) {
+      ReleaseAudioEndpoint();
+      if (!EnsureAudioEndpoint()) {
+        return -1;
+      }
+      muted = FALSE;
+      hr = endpoint_volume_->GetMute(&muted);
+      if (SUCCEEDED(hr)) {
+        hr = endpoint_volume_->GetMasterVolumeLevelScalar(&scalar);
+      }
+      if (FAILED(hr)) {
+        return -1;
+      }
+    }
+    if (muted) {
+      return 0;
+    }
+    return std::clamp(static_cast<int32_t>(std::lround(scalar * 100.0f)), 0,
+                      100);
+  }
+
   void ShutdownWinRtObjects() {
+    ReleaseAudioEndpoint();
     RevokeSessionTokens();
     if (manager_) {
       try {
@@ -589,6 +794,11 @@ class GsmtcBridgeImpl {
   winrt::event_token playback_info_token_{};
   winrt::event_token media_props_token_{};
   winrt::event_token timeline_token_{};
+
+  IMMDeviceEnumerator* device_enumerator_ = nullptr;
+  IMMDevice* audio_device_ = nullptr;
+  IAudioEndpointVolume* endpoint_volume_ = nullptr;
+  VolumeChangeCallback* volume_callback_ = nullptr;
 };
 
 }  // namespace
@@ -649,6 +859,21 @@ bool ZyncGsmtcSeek(void* handle, int64_t position_ms) {
     return false;
   }
   return static_cast<GsmtcBridgeImpl*>(handle)->Seek(position_ms);
+}
+
+bool ZyncGsmtcVolumeUp(void* handle) {
+  if (handle == nullptr) {
+    return false;
+  }
+  return static_cast<GsmtcBridgeImpl*>(handle)->AdjustVolume(kVolumeStepScalar);
+}
+
+bool ZyncGsmtcVolumeDown(void* handle) {
+  if (handle == nullptr) {
+    return false;
+  }
+  return static_cast<GsmtcBridgeImpl*>(handle)->AdjustVolume(
+      -kVolumeStepScalar);
 }
 
 }  // extern "C"

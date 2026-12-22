@@ -29,6 +29,8 @@ typedef struct ZyncGsmtcSnapshot {
   bool can_next;
   bool can_previous;
   bool can_seek;
+  // -1 when unavailable, 0..100 when known.
+  int32_t volume_percent;
 } ZyncGsmtcSnapshot;
 
 typedef void (*ZyncGsmtcStateCallback)(const ZyncGsmtcSnapshot* snapshot,
@@ -48,6 +50,8 @@ bool ZyncGsmtcPause(void* handle);
 bool ZyncGsmtcNext(void* handle);
 bool ZyncGsmtcPrevious(void* handle);
 bool ZyncGsmtcSeek(void* handle, int64_t position_ms);
+bool ZyncGsmtcVolumeUp(void* handle);
+bool ZyncGsmtcVolumeDown(void* handle);
 
 #ifdef __cplusplus
 }  // extern "C"
