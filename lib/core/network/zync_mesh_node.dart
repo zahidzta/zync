@@ -100,6 +100,8 @@ class _PeerRuntime {
   _MeshConnection? activeConnection;
   Timer? reconnectTimer;
   int backoffAttempt = 0;
+  int introAuthGraceRetries = 0;
+  List<String> alternateHosts = <String>[];
   Completer<bool>? inFlightDial;
 }
 
@@ -273,10 +275,20 @@ class ZyncMeshNode {
       'br-',
       'virbr',
       'vbox',
+      'virtualbox',
+      'host-only',
       'vmnet',
       'vethernet',
       'wsl',
       'hyper-v',
+      'zerotier',
+      'openvpn',
+      'radmin',
+      'bluetooth',
+      'nordlynx',
+      'proton',
+      'hamachi',
+      'wireguard',
       'dummy',
       'p2p',
     ];
@@ -1410,6 +1422,7 @@ class ZyncMeshNode {
           sharedSecret: sharedSecret,
           listenPort: dialerRecord.port,
           host: dialerRecord.lastHost,
+          alternateHosts: _collectAlternateHostsForPeer(dialerRuntime),
           introducedBy: localIdentity.deviceId,
           initiateDial: false,
         ).encode(),
@@ -1453,8 +1466,7 @@ class ZyncMeshNode {
     }
 
     final existing = _peerRuntimes[message.deviceId];
-    if (_revokedPeerIds.contains(message.deviceId) ||
-        existing?.status == PeerConnectionStatus.revoked) {
+    if (_revokedPeerIds.contains(message.deviceId)) {
       _sendMessage(
         conn,
         PeerIntroduceAckMessage(
@@ -1466,7 +1478,9 @@ class ZyncMeshNode {
       return;
     }
 
-    if (existing != null) {
+    if (existing != null &&
+        existing.activeConnection != null &&
+        existing.status == PeerConnectionStatus.connected) {
       _sendMessage(
         conn,
         PeerIntroduceAckMessage(
@@ -1479,36 +1493,53 @@ class ZyncMeshNode {
     }
 
     final trimmedHost = message.host?.trim();
+    final effectiveHost = (trimmedHost != null && trimmedHost.isNotEmpty)
+        ? trimmedHost
+        : existing?.record.lastHost;
     final record = PairedPeerRecord(
       deviceId: message.deviceId,
       deviceName: message.deviceName,
       platform: message.platform,
       certFingerprintSha256: peerFp,
       sharedSecret: message.sharedSecret,
-      lastHost: (trimmedHost != null && trimmedHost.isNotEmpty)
-          ? trimmedHost
-          : null,
+      lastHost: effectiveHost,
       port: message.listenPort > 0 ? message.listenPort : defaultZyncPort,
       pairedAtUtc: DateTime.now().toUtc(),
     );
 
+    if (existing != null) {
+      existing.reconnectTimer?.cancel();
+      existing.reconnectTimer = null;
+      existing.status = PeerConnectionStatus.offline;
+      existing.backoffAttempt = 0;
+      existing.media = null;
+    }
+
     _leftPeerIds.remove(record.deviceId);
     await _upsertPeerRecord(record);
+    final runtime = _peerRuntimes[record.deviceId];
+    if (runtime != null) {
+      _mergeAlternateHosts(runtime, message.alternateHosts);
+    }
     _sendMessage(
       conn,
       PeerIntroduceAckMessage(introId: message.introId, accepted: true),
     );
     _emitLog('Added mesh peer via introduction: ${record.deviceName}.');
 
-    if (record.lastHost != null && !_disposed) {
+    if (record.lastHost != null && !_disposed && runtime != null) {
       if (message.initiateDial) {
+        runtime.introAuthGraceRetries = 1;
         unawaited(_dialPeer(record.deviceId));
       } else {
-        final runtime = _peerRuntimes[record.deviceId];
-        if (runtime != null && runtime.activeConnection == null) {
+        runtime.introAuthGraceRetries = 2;
+        if (runtime.activeConnection == null) {
           final generation = _nodeGeneration;
+          final waitDelay = largerIdDialDelay.inMilliseconds >= 1000
+              ? const Duration(milliseconds: 2500)
+              : largerIdDialDelay;
           runtime.reconnectTimer?.cancel();
-          runtime.reconnectTimer = Timer(largerIdDialDelay, () {
+          runtime.reconnectTimer = Timer(waitDelay, () {
             runtime.reconnectTimer = null;
             if (_disposed ||
                 generation != _nodeGeneration ||
@@ -1560,6 +1591,7 @@ class ZyncMeshNode {
         sharedSecret: pending.sharedSecret,
         listenPort: listenerRecord.port,
         host: listenerRecord.lastHost,
+        alternateHosts: _collectAlternateHostsForPeer(listenerRuntime),
         introducedBy: localIdentity.deviceId,
         initiateDial: true,
       ),
@@ -1613,6 +1645,7 @@ class ZyncMeshNode {
         runtime.activeConnection = conn;
         runtime.status = PeerConnectionStatus.connected;
         runtime.backoffAttempt = 0;
+        runtime.introAuthGraceRetries = 0;
         runtime.reconnectTimer?.cancel();
         runtime.reconnectTimer = null;
         unawaited(
@@ -1640,6 +1673,7 @@ class ZyncMeshNode {
     runtime.activeConnection = conn;
     runtime.status = PeerConnectionStatus.connected;
     runtime.backoffAttempt = 0;
+    runtime.introAuthGraceRetries = 0;
     runtime.reconnectTimer?.cancel();
     runtime.reconnectTimer = null;
     _emitPeers();
@@ -1665,8 +1699,7 @@ class ZyncMeshNode {
     final completer = Completer<bool>();
     runtime.inFlightDial = completer;
     final generation = _nodeGeneration;
-    final host = runtime.record.lastHost!;
-    final port = runtime.record.port;
+    final endpoints = _buildDialEndpoints(runtime);
 
     runtime.status = runtime.backoffAttempt > 0
         ? PeerConnectionStatus.reconnecting
@@ -1675,11 +1708,19 @@ class ZyncMeshNode {
 
     _MeshConnection? conn;
     try {
-      final opened = await _openPinnedSocket(
-        host: host,
-        port: port,
+      final opened = await _openFirstReachablePinnedSocket(
+        endpoints: endpoints,
         expectedFingerprintSha256: runtime.record.certFingerprintSha256,
       );
+
+      if (opened.host != runtime.record.lastHost ||
+          opened.port != runtime.record.port) {
+        runtime.record = runtime.record.copyWith(
+          lastHost: opened.host,
+          port: opened.port,
+        );
+        unawaited(_persistAllPeers());
+      }
 
       if (_disposed ||
           generation != _nodeGeneration ||
@@ -1757,6 +1798,17 @@ class ZyncMeshNode {
           await _persistAllPeers();
           _emitPeers();
           _emitLog('Peer ${runtime.record.deviceName} left the network.');
+          completer.complete(false);
+          return false;
+        }
+        if (runtime.introAuthGraceRetries > 0) {
+          runtime.introAuthGraceRetries--;
+          await _disposeConnection(conn);
+          _schedulePeerReconnect(
+            peerId,
+            generation,
+            overrideDelay: const Duration(milliseconds: 1200),
+          );
           completer.complete(false);
           return false;
         }
@@ -1924,6 +1976,16 @@ class ZyncMeshNode {
           )) {
         continue;
       }
+      final hasLiveHost =
+          runtime.activeConnection != null &&
+          runtime.record.lastHost != null &&
+          runtime.record.lastHost!.isNotEmpty;
+      if (hasLiveHost) {
+        if (host.host != runtime.record.lastHost) {
+          _mergeAlternateHosts(runtime, <String>[host.host]);
+        }
+        continue;
+      }
       final endpointChanged =
           runtime.record.lastHost != host.host ||
           runtime.record.port != host.port;
@@ -1944,6 +2006,79 @@ class ZyncMeshNode {
       await _persistAllPeers();
       _emitPeers();
     }
+  }
+
+  void _mergeAlternateHosts(_PeerRuntime runtime, Iterable<String> hosts) {
+    final primary = runtime.record.lastHost?.trim();
+    final seen = <String>{
+      if (primary != null && primary.isNotEmpty) primary,
+      ...runtime.alternateHosts,
+    };
+    for (final raw in hosts) {
+      final trimmed = raw.trim();
+      if (trimmed.isNotEmpty && seen.add(trimmed)) {
+        runtime.alternateHosts.add(trimmed);
+      }
+    }
+  }
+
+  List<String> _collectAlternateHostsForPeer(_PeerRuntime runtime) {
+    final primary = runtime.record.lastHost?.trim();
+    final seen = <String>{if (primary != null && primary.isNotEmpty) primary};
+    final result = <String>[];
+    void add(String raw) {
+      final trimmed = raw.trim();
+      if (trimmed.isNotEmpty && seen.add(trimmed)) {
+        result.add(trimmed);
+      }
+    }
+
+    for (final host in runtime.alternateHosts) {
+      add(host);
+    }
+    for (final discovered in discoveredHosts) {
+      if (discovered.serverId == runtime.record.deviceId &&
+          (discovered.fingerprintPrefix.isEmpty ||
+              runtime.record.certFingerprintSha256.startsWith(
+                discovered.fingerprintPrefix.toLowerCase(),
+              ))) {
+        add(discovered.host);
+      }
+    }
+    return result;
+  }
+
+  List<({String host, int port})> _buildDialEndpoints(_PeerRuntime runtime) {
+    final endpoints = <({String host, int port})>[];
+    final seen = <String>{};
+    void addEndpoint(String rawHost, int port) {
+      final trimmed = rawHost.trim();
+      if (trimmed.isEmpty || port <= 0 || port > 65535) {
+        return;
+      }
+      final key = '$trimmed:$port';
+      if (seen.add(key)) {
+        endpoints.add((host: trimmed, port: port));
+      }
+    }
+
+    final primary = runtime.record.lastHost;
+    if (primary != null) {
+      addEndpoint(primary, runtime.record.port);
+    }
+    for (final alt in runtime.alternateHosts) {
+      addEndpoint(alt, runtime.record.port);
+    }
+    for (final discovered in discoveredHosts) {
+      if (discovered.serverId == runtime.record.deviceId &&
+          (discovered.fingerprintPrefix.isEmpty ||
+              runtime.record.certFingerprintSha256.startsWith(
+                discovered.fingerprintPrefix.toLowerCase(),
+              ))) {
+        addEndpoint(discovered.host, discovered.port);
+      }
+    }
+    return endpoints;
   }
 
   void _handleLocalMedia(MediaState state) {

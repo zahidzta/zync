@@ -437,6 +437,7 @@ class PeerIntroduceMessage extends ZyncMessage {
     required this.sharedSecret,
     required this.listenPort,
     this.host,
+    this.alternateHosts = const <String>[],
     required this.introducedBy,
     required this.initiateDial,
   });
@@ -465,6 +466,9 @@ class PeerIntroduceMessage extends ZyncMessage {
   /// Optional last known reachable host address of the introduced peer.
   final String? host;
 
+  /// Optional additional reachable host addresses for multi-NIC fallback dialing.
+  final List<String> alternateHosts;
+
   /// Device ID of the introducer peer sending this message.
   final String introducedBy;
 
@@ -487,6 +491,7 @@ class PeerIntroduceMessage extends ZyncMessage {
       'sharedSecret': sharedSecret,
       'listenPort': listenPort,
       if (host != null) 'host': host,
+      if (alternateHosts.isNotEmpty) 'alternateHosts': alternateHosts,
       'introducedBy': introducedBy,
       'initiateDial': initiateDial,
     };
@@ -674,6 +679,14 @@ ZyncMessage decodeZyncMessage(String rawJson) {
         message: _readString(json, 'message'),
       );
     case 'peer_introduce':
+      final rawAlternateHosts = json['alternateHosts'];
+      final alternateHosts = rawAlternateHosts is List<Object?>
+          ? rawAlternateHosts
+                .whereType<String>()
+                .map((h) => h.trim())
+                .where((h) => h.isNotEmpty)
+                .toList(growable: false)
+          : const <String>[];
       return PeerIntroduceMessage(
         version: version,
         introId: _readString(json, 'introId'),
@@ -684,6 +697,7 @@ ZyncMessage decodeZyncMessage(String rawJson) {
         sharedSecret: _readString(json, 'sharedSecret'),
         listenPort: _readInt(json, 'listenPort'),
         host: _readNullableString(json, 'host'),
+        alternateHosts: alternateHosts,
         introducedBy: _readString(json, 'introducedBy'),
         initiateDial: _readBool(json, 'initiateDial'),
       );

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zync/core/discovery/mdns_service.dart';
 import 'package:zync/core/media/media_controller.dart';
 import 'package:zync/core/media/media_models.dart';
 import 'package:zync/core/network/zync_mesh_node.dart';
@@ -79,6 +80,45 @@ class _FakeMediaController implements MediaController {
   }
 }
 
+class _FakeMdnsService implements MdnsService {
+  final StreamController<List<DiscoveredHost>> _controller =
+      StreamController<List<DiscoveredHost>>.broadcast();
+  List<DiscoveredHost> _hosts = const <DiscoveredHost>[];
+
+  void emitHosts(List<DiscoveredHost> hosts) {
+    _hosts = List<DiscoveredHost>.unmodifiable(hosts);
+    _controller.add(_hosts);
+  }
+
+  @override
+  List<DiscoveredHost> get discoveredHosts => _hosts;
+
+  @override
+  Stream<List<DiscoveredHost>> get discoveredHostsStream => _controller.stream;
+
+  @override
+  Future<void> startBroadcast({
+    required String serverId,
+    required String serverName,
+    required int port,
+    required String fingerprintPrefix,
+  }) async {}
+
+  @override
+  Future<void> stopBroadcast() async {}
+
+  @override
+  Future<void> startDiscovery() async {}
+
+  @override
+  Future<void> stopDiscovery() async {}
+
+  @override
+  Future<void> dispose() async {
+    await _controller.close();
+  }
+}
+
 Future<
   ({
     Directory dir,
@@ -93,11 +133,17 @@ _createStartedNode({
   required String name,
   required String platform,
   required MediaState initialState,
+  MdnsService? mdnsService,
+  bool enableMdns = false,
+  List<PairedPeerRecord> seedPeers = const <PairedPeerRecord>[],
 }) async {
   final dir = await Directory.systemTemp.createTemp('zync_mesh_${id}_');
   final storage = ZyncStorage(baseDirectory: dir);
   final identity = DeviceIdentity(deviceId: id, deviceName: name);
   await storage.saveIdentity(identity);
+  if (seedPeers.isNotEmpty) {
+    await storage.savePairedPeers(seedPeers);
+  }
   final tls = await const TlsIdentityManager().loadOrCreate(
     dir,
     commonName: name,
@@ -109,10 +155,11 @@ _createStartedNode({
     storage: storage,
     localIdentity: identity,
     localPlatform: platform,
+    mdnsService: mdnsService,
     largerIdDialDelay: const Duration(milliseconds: 120),
     backoffSchedule: const <Duration>[Duration(milliseconds: 100)],
   );
-  final port = await node.start(port: 0, enableMdns: false);
+  final port = await node.start(port: 0, enableMdns: enableMdns);
   return (dir: dir, storage: storage, media: media, node: node, port: port);
 }
 
@@ -760,4 +807,336 @@ void main() {
       );
     }
   });
+
+  test('mesh introduction heals stale offline peer record with mismatched secret', () async {
+    final a = await _createStartedNode(
+      id: 'heal-a',
+      name: 'Node A',
+      platform: 'windows',
+      initialState: _sampleState('A'),
+    );
+    final c = await _createStartedNode(
+      id: 'heal-c',
+      name: 'Node C',
+      platform: 'linux',
+      initialState: _sampleState('C'),
+    );
+    // Pre-seed B with a stale offline record for C holding an outdated secret.
+    final b = await _createStartedNode(
+      id: 'heal-b',
+      name: 'Node B',
+      platform: 'android',
+      initialState: _sampleState('B'),
+      seedPeers: <PairedPeerRecord>[
+        PairedPeerRecord(
+          deviceId: 'heal-c',
+          deviceName: 'Node C',
+          platform: 'linux',
+          certFingerprintSha256: c.node.tlsIdentity.fingerprintSha256,
+          sharedSecret: 'stale-outdated-secret',
+          lastHost: '127.0.0.1',
+          port: c.port,
+          pairedAtUtc: DateTime.now().toUtc(),
+        ),
+      ],
+    );
+
+    addTearDown(() async {
+      await a.node.dispose();
+      await b.node.dispose();
+      await c.node.dispose();
+      await a.media.dispose();
+      await b.media.dispose();
+      await c.media.dispose();
+      await a.dir.delete(recursive: true);
+      await b.dir.delete(recursive: true);
+      await c.dir.delete(recursive: true);
+    });
+
+    final s1 = a.node.startPairingSession();
+    await b.node.pairWithPeer(
+      host: '127.0.0.1',
+      port: a.port,
+      pairingCode: s1.code,
+      expectedFingerprintSha256: a.node.tlsIdentity.fingerprintSha256,
+    );
+
+    final s2 = a.node.startPairingSession();
+    await c.node.pairWithPeer(
+      host: '127.0.0.1',
+      port: a.port,
+      pairingCode: s2.code,
+      expectedFingerprintSha256: a.node.tlsIdentity.fingerprintSha256,
+    );
+
+    for (final entry in [a, b, c]) {
+      await _waitForPeers(
+        entry.node,
+        (list) =>
+            list.length == 2 &&
+            list.every((p) => p.status == PeerConnectionStatus.connected),
+        timeout: const Duration(seconds: 8),
+        label: 'heal-${entry.node.localIdentity.deviceId}',
+      );
+    }
+
+    expect(await b.node.sendCommand('heal-c', RemoteMediaAction.pause), isTrue);
+    expect(await c.node.sendCommand('heal-b', RemoteMediaAction.next), isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(c.media.commands, contains('pause'));
+    expect(b.media.commands, contains('next'));
+  });
+
+  test('mDNS does not overwrite connected peer lastHost but updates disconnected peer', () async {
+    final mdnsA = _FakeMdnsService();
+    final a = await _createStartedNode(
+      id: 'mdns-a',
+      name: 'Node A',
+      platform: 'windows',
+      initialState: _sampleState('A'),
+      mdnsService: mdnsA,
+      enableMdns: true,
+    );
+    final b = await _createStartedNode(
+      id: 'mdns-b',
+      name: 'Node B',
+      platform: 'android',
+      initialState: _sampleState('B'),
+    );
+
+    addTearDown(() async {
+      await a.node.dispose();
+      await b.node.dispose();
+      await a.media.dispose();
+      await b.media.dispose();
+      await mdnsA.dispose();
+      await a.dir.delete(recursive: true);
+      await b.dir.delete(recursive: true);
+    });
+
+    final s = a.node.startPairingSession();
+    await b.node.pairWithPeer(
+      host: '127.0.0.1',
+      port: a.port,
+      pairingCode: s.code,
+      expectedFingerprintSha256: a.node.tlsIdentity.fingerprintSha256,
+    );
+    await _waitForPeers(
+      a.node,
+      (list) => list.any(
+        (p) =>
+            p.peer.deviceId == 'mdns-b' &&
+            p.status == PeerConnectionStatus.connected,
+      ),
+    );
+
+    // Emit a bogus/virtual mDNS address while B is connected -> lastHost must stay 127.0.0.1.
+    mdnsA.emitHosts(<DiscoveredHost>[
+      DiscoveredHost(
+        serverId: 'mdns-b',
+        serverName: 'Node B',
+        host: '192.168.56.1',
+        port: b.port,
+        fingerprintPrefix: b.node.tlsIdentity.fingerprintSha256.substring(
+          0,
+          12,
+        ),
+      ),
+    ]);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(
+      a.node.peers.firstWhere((p) => p.peer.deviceId == 'mdns-b').peer.lastHost,
+      '127.0.0.1',
+    );
+
+    // Disconnect B -> mDNS update SHOULD now replace lastHost.
+    await b.node.stop();
+    await _waitForPeers(
+      a.node,
+      (list) =>
+          list.firstWhere((p) => p.peer.deviceId == 'mdns-b').status !=
+          PeerConnectionStatus.connected,
+    );
+    mdnsA.emitHosts(<DiscoveredHost>[
+      DiscoveredHost(
+        serverId: 'mdns-b',
+        serverName: 'Node B',
+        host: '192.168.56.2',
+        port: b.port,
+        fingerprintPrefix: b.node.tlsIdentity.fingerprintSha256.substring(
+          0,
+          12,
+        ),
+      ),
+    ]);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(
+      a.node.peers.firstWhere((p) => p.peer.deviceId == 'mdns-b').peer.lastHost,
+      '192.168.56.2',
+    );
+  });
+
+  test('PeerIntroduceMessage round-trips alternateHosts and _dialPeer uses alternate host', () async {
+    const encoded = PeerIntroduceMessage(
+      introId: 'intro-1',
+      deviceId: 'dev-1',
+      deviceName: 'Dev 1',
+      platform: 'windows',
+      certFingerprintSha256: 'abc',
+      sharedSecret: 'secret',
+      listenPort: 47832,
+      host: '192.168.0.10',
+      alternateHosts: <String>['10.0.0.5', '172.20.10.2'],
+      introducedBy: 'hub',
+      initiateDial: true,
+    );
+    final decoded = decodeZyncMessage(encoded.encode());
+    expect(decoded, isA<PeerIntroduceMessage>());
+    expect((decoded as PeerIntroduceMessage).alternateHosts, <String>[
+      '10.0.0.5',
+      '172.20.10.2',
+    ]);
+
+    final mdnsA = _FakeMdnsService();
+    final a = await _createStartedNode(
+      id: 'alt-a',
+      name: 'Node A',
+      platform: 'windows',
+      initialState: _sampleState('A'),
+      mdnsService: mdnsA,
+      enableMdns: true,
+    );
+    final b = await _createStartedNode(
+      id: 'alt-b',
+      name: 'Node B',
+      platform: 'android',
+      initialState: _sampleState('B'),
+    );
+    final mdnsC = _FakeMdnsService();
+    final c = await _createStartedNode(
+      id: 'alt-c',
+      name: 'Node C',
+      platform: 'linux',
+      initialState: _sampleState('C'),
+      mdnsService: mdnsC,
+      enableMdns: true,
+    );
+
+    addTearDown(() async {
+      await a.node.dispose();
+      await b.node.dispose();
+      await c.node.dispose();
+      await a.media.dispose();
+      await b.media.dispose();
+      await c.media.dispose();
+      await mdnsA.dispose();
+      await mdnsC.dispose();
+      await a.dir.delete(recursive: true);
+      await b.dir.delete(recursive: true);
+      await c.dir.delete(recursive: true);
+    });
+
+    final s1 = a.node.startPairingSession();
+    await b.node.pairWithPeer(
+      host: '127.0.0.1',
+      port: a.port,
+      pairingCode: s1.code,
+      expectedFingerprintSha256: a.node.tlsIdentity.fingerprintSha256,
+    );
+    await _waitForPeers(
+      a.node,
+      (list) => list.any(
+        (p) =>
+            p.peer.deviceId == 'alt-b' &&
+            p.status == PeerConnectionStatus.connected,
+      ),
+    );
+
+    // Advertise reachable 127.0.0.1 via mDNS for B on C, then test direct alternate dialing.
+    mdnsC.emitHosts(<DiscoveredHost>[
+      DiscoveredHost(
+        serverId: 'alt-b',
+        serverName: 'Node B',
+        host: '127.0.0.1',
+        port: b.port,
+        fingerprintPrefix: b.node.tlsIdentity.fingerprintSha256.substring(
+          0,
+          12,
+        ),
+      ),
+    ]);
+
+    final s2 = a.node.startPairingSession();
+    await c.node.pairWithPeer(
+      host: '127.0.0.1',
+      port: a.port,
+      pairingCode: s2.code,
+      expectedFingerprintSha256: a.node.tlsIdentity.fingerprintSha256,
+    );
+
+    for (final entry in [a, b, c]) {
+      await _waitForPeers(
+        entry.node,
+        (list) =>
+            list.length == 2 &&
+            list.every((p) => p.status == PeerConnectionStatus.connected),
+        timeout: const Duration(seconds: 8),
+        label: 'alt-${entry.node.localIdentity.deviceId}',
+      );
+    }
+
+    // Force C to forget B's connection and dial B with an unreachable primary host
+    // while mDNS still advertises 127.0.0.1 as alternate.
+    final bRecord = c.node.peers
+        .firstWhere((p) => p.peer.deviceId == 'alt-b')
+        .peer;
+    await c.node.stop();
+    await c.storage.savePairedPeers(<PairedPeerRecord>[
+      bRecord.copyWith(lastHost: '192.0.2.1'),
+    ]);
+    await c.node.start(port: c.port, enableMdns: true);
+    mdnsC.emitHosts(<DiscoveredHost>[
+      DiscoveredHost(
+        serverId: 'alt-b',
+        serverName: 'Node B',
+        host: '127.0.0.1',
+        port: b.port,
+        fingerprintPrefix: b.node.tlsIdentity.fingerprintSha256.substring(
+          0,
+          12,
+        ),
+      ),
+    ]);
+
+    await _waitForPeers(
+      c.node,
+      (list) => list.any(
+        (p) =>
+            p.peer.deviceId == 'alt-b' &&
+            p.status == PeerConnectionStatus.connected &&
+            p.peer.lastHost == '127.0.0.1',
+      ),
+      timeout: const Duration(seconds: 8),
+      label: 'alt-dial-fallback',
+    );
+  });
+
+  test(
+    'rankLocalIpv4Candidates deprioritizes VirtualBox, ZeroTier, and OpenVPN',
+    () {
+      final ranked = ZyncMeshNode.rankLocalIpv4Candidates(
+        const <({String interfaceName, String address})>[
+          (
+            interfaceName: 'VirtualBox Host-Only Network',
+            address: '192.168.56.1',
+          ),
+          (interfaceName: 'ZeroTier One [abc123]', address: '10.147.20.5'),
+          (interfaceName: 'OpenVPN Data Channel Offload', address: '10.8.0.6'),
+          (interfaceName: 'Wi-Fi', address: '192.168.0.25'),
+        ],
+      );
+      expect(ranked.first, '192.168.0.25');
+      expect(ranked, hasLength(4));
+    },
+  );
 }

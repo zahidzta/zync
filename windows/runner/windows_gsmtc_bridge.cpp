@@ -122,7 +122,6 @@ bool SnapshotsEqual(const ZyncGsmtcSnapshot& a,
   return std::strcmp(a.title, b.title) == 0 &&
          std::strcmp(a.artist, b.artist) == 0 && a.status == b.status &&
          a.position_ms == b.position_ms && a.duration_ms == b.duration_ms &&
-         a.updated_at_epoch_ms == b.updated_at_epoch_ms &&
          a.can_play == b.can_play && a.can_pause == b.can_pause &&
          a.can_next == b.can_next && a.can_previous == b.can_previous &&
          a.can_seek == b.can_seek && a.volume_percent == b.volume_percent &&
@@ -332,7 +331,7 @@ class GsmtcBridgeImpl {
         finished = true;
       }
       done_cv.notify_one();
-      RefreshSnapshot();
+      RefreshSnapshot(false);
     });
 
     std::unique_lock<std::mutex> lock(done_mutex);
@@ -528,33 +527,35 @@ class GsmtcBridgeImpl {
               [this](const GlobalSystemMediaTransportControlsSession&,
                      const winrt::Windows::Media::Control::
                          PlaybackInfoChangedEventArgs&) {
-                EnqueueTask([this]() { RefreshSnapshot(); });
+                EnqueueTask([this]() { RefreshSnapshot(false); });
               });
           media_props_token_ = active_session_.MediaPropertiesChanged(
               [this](const GlobalSystemMediaTransportControlsSession&,
                      const winrt::Windows::Media::Control::
                          MediaPropertiesChangedEventArgs&) {
-                EnqueueTask([this]() { RefreshSnapshot(); });
+                EnqueueTask([this]() { RefreshSnapshot(true); });
               });
           timeline_token_ = active_session_.TimelinePropertiesChanged(
               [this](const GlobalSystemMediaTransportControlsSession&,
                      const winrt::Windows::Media::Control::
                          TimelinePropertiesChangedEventArgs&) {
-                EnqueueTask([this]() { RefreshSnapshot(); });
+                EnqueueTask([this]() { RefreshSnapshot(false); });
               });
         } catch (...) {
           RevokeSessionTokens();
         }
       }
     }
-    RefreshSnapshot();
+    RefreshSnapshot(true);
   }
 
-  void RefreshSnapshot() {
+  void RefreshSnapshot(bool refresh_artwork) {
     ZyncGsmtcSnapshot next{};
     next.status = kZyncPlaybackStopped;
     next.volume_percent = QueryVolumePercent();
     std::vector<uint8_t> next_artwork;
+    bool track_changed = false;
+    uint64_t pending_art_gen = 0;
 
     if (active_session_) {
       std::string app_id_utf8;
@@ -592,9 +593,8 @@ class GsmtcBridgeImpl {
                                   sizeof(next.artist));
           const std::string art_key = app_id_utf8 + "\n" + next.title + "\n" +
                                       next.artist;
-          if (art_key == cached_artwork_key_ && !cached_artwork_.empty()) {
-            next_artwork = cached_artwork_;
-          } else {
+          track_changed = (art_key != cached_artwork_key_);
+          if (refresh_artwork || track_changed || cached_artwork_.empty()) {
             cached_artwork_key_ = art_key;
             cached_artwork_.clear();
             try {
@@ -619,7 +619,10 @@ class GsmtcBridgeImpl {
             } catch (...) {
               cached_artwork_.clear();
             }
-            next_artwork = cached_artwork_;
+          }
+          next_artwork = cached_artwork_;
+          if (track_changed) {
+            pending_art_gen = ++artwork_generation_;
           }
         }
       } catch (...) {
@@ -662,6 +665,7 @@ class GsmtcBridgeImpl {
       } catch (...) {
       }
     } else {
+      ++artwork_generation_;
       cached_artwork_key_.clear();
       cached_artwork_.clear();
     }
@@ -688,6 +692,23 @@ class GsmtcBridgeImpl {
           latest_artwork_.empty() ? nullptr : latest_artwork_.data();
       const uint32_t art_size = static_cast<uint32_t>(latest_artwork_.size());
       callback_(&latest_snapshot_, art_ptr, art_size, user_data_);
+    }
+
+    if (track_changed && pending_art_gen != 0 && active_session_) {
+      EnqueueDelayedTask(std::chrono::milliseconds(400),
+                         [this, pending_art_gen]() {
+                           if (artwork_generation_ == pending_art_gen &&
+                               active_session_) {
+                             RefreshSnapshot(true);
+                           }
+                         });
+      EnqueueDelayedTask(std::chrono::milliseconds(1500),
+                         [this, pending_art_gen]() {
+                           if (artwork_generation_ == pending_art_gen &&
+                               active_session_) {
+                             RefreshSnapshot(true);
+                           }
+                         });
     }
   }
 
@@ -759,7 +780,7 @@ class GsmtcBridgeImpl {
       return false;
     }
     volume_callback_ = new VolumeChangeCallback(
-        [this]() { EnqueueTask([this]() { RefreshSnapshot(); }); });
+        [this]() { EnqueueTask([this]() { RefreshSnapshot(false); }); });
     endpoint_volume_->RegisterControlChangeNotify(volume_callback_);
     return true;
   }
@@ -856,6 +877,7 @@ class GsmtcBridgeImpl {
   std::vector<uint8_t> latest_artwork_;
   bool has_emitted_ = false;
 
+  uint64_t artwork_generation_ = 0;
   std::string cached_artwork_key_;
   std::vector<uint8_t> cached_artwork_;
 

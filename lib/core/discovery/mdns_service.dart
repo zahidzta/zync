@@ -258,14 +258,25 @@ class BonsoirMdnsService implements MdnsService {
   }
 
   String? _pickBestAddress(BonsoirService service) {
-    for (final raw in service.hostAddresses) {
+    final scoredIpv4 = <({int tier, int index, String address})>[];
+    for (var i = 0; i < service.hostAddresses.length; i++) {
+      final raw = service.hostAddresses[i].trim();
       final parsed = InternetAddress.tryParse(raw);
-      if (parsed != null &&
-          parsed.type == InternetAddressType.IPv4 &&
-          !parsed.isLoopback &&
-          !parsed.isLinkLocal) {
-        return parsed.address;
+      if (parsed == null ||
+          parsed.type != InternetAddressType.IPv4 ||
+          parsed.isLoopback ||
+          parsed.isLinkLocal) {
+        continue;
       }
+      final addr = parsed.address;
+      scoredIpv4.add((tier: _rankIpv4Tier(addr), index: i, address: addr));
+    }
+    if (scoredIpv4.isNotEmpty) {
+      scoredIpv4.sort((a, b) {
+        final byTier = a.tier.compareTo(b.tier);
+        return byTier != 0 ? byTier : a.index.compareTo(b.index);
+      });
+      return scoredIpv4.first.address;
     }
     for (final raw in service.hostAddresses) {
       final trimmed = raw.trim();
@@ -283,6 +294,36 @@ class BonsoirMdnsService implements MdnsService {
       return hostname;
     }
     return null;
+  }
+
+  static int _rankIpv4Tier(String ip) {
+    final parts = ip.split('.');
+    if (parts.length != 4) {
+      return 4;
+    }
+    final a = int.tryParse(parts[0]);
+    final b = int.tryParse(parts[1]);
+    final c = int.tryParse(parts[2]);
+    final d = int.tryParse(parts[3]);
+    if (a == null || b == null || c == null || d == null) {
+      return 4;
+    }
+    if (a == 192 && b == 168) {
+      // Common VirtualBox host-only subnet.
+      return c == 56 ? 3 : 0;
+    }
+    if (a == 10) {
+      return 1;
+    }
+    if (a == 172 && b >= 16 && b <= 31) {
+      // Common default Docker bridge gateway.
+      return (b == 17 && c == 0 && d == 1) ? 3 : 2;
+    }
+    if (a == 100 && b >= 64 && b <= 127) {
+      // Carrier-grade NAT / Tailscale / overlay VPNs.
+      return 3;
+    }
+    return 4;
   }
 
   void _emitHosts() {

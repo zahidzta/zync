@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -53,6 +54,30 @@ class ZyncRemoteService : Service() {
 
     private var variantBSession: MediaSessionCompat? = null
     private val variantCSessions = ArrayList<MediaSessionCompat>()
+    private var cachedVariantBArtworkKey: String? = null
+    private var cachedVariantBArtwork: Bitmap? = null
+
+    private val progressTickRunnable = object : Runnable {
+        override fun run() {
+            if (ZyncAndroidBridge.currentVariant != NotificationVariantMode.B) {
+                return
+            }
+            val devices = ZyncAndroidBridge.currentDevices
+            if (devices.isEmpty()) {
+                return
+            }
+            val activeIndex = ZyncAndroidBridge.currentActiveIndex.coerceIn(0, devices.lastIndex)
+            val active = devices[activeIndex]
+            if (!active.isPlaying || active.durationMs <= 0L) {
+                return
+            }
+            if (powerManager.isInteractive) {
+                renderVariantB(devices, activeIndex, isForegroundStart = false)
+            } else {
+                handler.postDelayed(this, 2_500L)
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -66,6 +91,8 @@ class ZyncRemoteService : Service() {
         ensureChannel()
         when (intent?.action) {
             ACTION_STOP -> {
+                stopProgressTicker()
+                clearVariantBArtworkCache()
                 releaseAllSessions()
                 cancelExtraNotifications(keepCount = 0)
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -95,12 +122,16 @@ class ZyncRemoteService : Service() {
     }
 
     override fun onDestroy() {
+        stopProgressTicker()
+        clearVariantBArtworkCache()
         releaseAllSessions()
         releaseWakeLock()
         super.onDestroy()
     }
 
     private fun handleDismissAndRevoke(deviceId: String?) {
+        stopProgressTicker()
+        clearVariantBArtworkCache()
         ZyncAndroidBridge.emitAction("dismissAndRevoke", deviceId)
         releaseAllSessions()
         cancelExtraNotifications(keepCount = 0)
@@ -138,6 +169,8 @@ class ZyncRemoteService : Service() {
         }
 
         if (devices.isEmpty()) {
+            stopProgressTicker()
+            clearVariantBArtworkCache()
             releaseAllSessions()
             cancelExtraNotifications(keepCount = 1)
             val fallback = NotificationCompat.Builder(this, CHANNEL_ID)
@@ -161,6 +194,8 @@ class ZyncRemoteService : Service() {
             }
 
             NotificationVariantMode.C -> {
+                stopProgressTicker()
+                clearVariantBArtworkCache()
                 releaseVariantBSession()
                 renderVariantC(devices)
             }
@@ -170,13 +205,22 @@ class ZyncRemoteService : Service() {
     private fun renderVariantB(
         devices: List<RemoteDevicePayload>,
         activeIndex: Int,
+        isForegroundStart: Boolean = true,
     ) {
+        stopProgressTicker()
         releaseVariantBSession()
 
         val active = devices[activeIndex]
         val showArrows = devices.size > 1
         val arrowVisibility = if (showArrows) View.VISIBLE else View.GONE
-        val artwork = active.resolveArtworkBitmap(192)
+        val artwork = resolveCachedVariantBArtwork(active)
+        val hasProgress = active.durationMs > 0L
+        val estimatedPosMs = if (hasProgress) active.estimatedPositionMs() else 0L
+        val progressPermille = if (hasProgress) {
+            ((estimatedPosMs * 1000L) / active.durationMs).toInt().coerceIn(0, 1000)
+        } else {
+            0
+        }
         val playPauseIcon = if (active.isPlaying) {
             R.drawable.ic_media_pause
         } else {
@@ -208,6 +252,12 @@ class ZyncRemoteService : Service() {
                 setOnClickPendingIntent(R.id.notif_btn_device_prev, prevDeviceIntent)
                 setOnClickPendingIntent(R.id.notif_btn_device_next, nextDeviceIntent)
             }
+            if (hasProgress) {
+                setViewVisibility(R.id.notif_progress_bar, View.VISIBLE)
+                setProgressBar(R.id.notif_progress_bar, 1000, progressPermille, false)
+            } else {
+                setViewVisibility(R.id.notif_progress_bar, View.GONE)
+            }
         }
 
         val expandedViews = RemoteViews(packageName, R.layout.notification_remote_expanded).apply {
@@ -221,6 +271,14 @@ class ZyncRemoteService : Service() {
             if (showArrows) {
                 setOnClickPendingIntent(R.id.notif_btn_device_prev, prevDeviceIntent)
                 setOnClickPendingIntent(R.id.notif_btn_device_next, nextDeviceIntent)
+            }
+            if (hasProgress) {
+                setViewVisibility(R.id.notif_progress_row, View.VISIBLE)
+                setProgressBar(R.id.notif_progress_bar, 1000, progressPermille, false)
+                setTextViewText(R.id.notif_time_elapsed, active.formatDuration(estimatedPosMs))
+                setTextViewText(R.id.notif_time_duration, active.formatDuration(active.durationMs))
+            } else {
+                setViewVisibility(R.id.notif_progress_row, View.GONE)
             }
             setOnClickPendingIntent(R.id.notif_btn_prev, prevTrackIntent)
             setImageViewResource(R.id.notif_btn_play_pause, playPauseIcon)
@@ -244,7 +302,36 @@ class ZyncRemoteService : Service() {
             .setCustomBigContentView(expandedViews)
             .build()
 
-        startForegroundWithMediaType(NOTIFICATION_ID_BASE, notification)
+        if (isForegroundStart) {
+            startForegroundWithMediaType(NOTIFICATION_ID_BASE, notification)
+        } else {
+            notifySecondary(NOTIFICATION_ID_BASE, notification)
+        }
+
+        if (active.isPlaying && hasProgress) {
+            handler.postDelayed(progressTickRunnable, 1_000L)
+        }
+    }
+
+    private fun resolveCachedVariantBArtwork(active: RemoteDevicePayload): Bitmap {
+        val key = "${active.deviceId}|${active.deviceName}|${active.artworkBytes?.size ?: -1}|${active.artworkBytes?.contentHashCode() ?: 0}"
+        val cached = cachedVariantBArtwork
+        if (key == cachedVariantBArtworkKey && cached != null && !cached.isRecycled) {
+            return cached
+        }
+        val decoded = active.resolveArtworkBitmap(192)
+        cachedVariantBArtworkKey = key
+        cachedVariantBArtwork = decoded
+        return decoded
+    }
+
+    private fun clearVariantBArtworkCache() {
+        cachedVariantBArtworkKey = null
+        cachedVariantBArtwork = null
+    }
+
+    private fun stopProgressTicker() {
+        handler.removeCallbacks(progressTickRunnable)
     }
 
     private fun renderVariantC(devices: List<RemoteDevicePayload>) {

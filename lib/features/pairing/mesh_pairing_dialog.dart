@@ -100,13 +100,22 @@ class _MeshPairingViewState extends State<MeshPairingView> {
     _initialPeerCount = widget.meshNode.peers.length;
     _session = widget.meshNode.startPairingSession();
 
-    _discoveredHosts = widget.meshNode.discoveredHosts;
+    _discoveredHosts = _filterUnpairedHosts(widget.meshNode.discoveredHosts);
     if (_discoveredHosts.isNotEmpty) {
       _applyDiscoveredHost(_discoveredHosts.first);
     }
 
     _peersSub = widget.meshNode.peersStream.listen((peers) {
-      if (!mounted || _completedPairing || _busy || _scanningQr) {
+      if (!mounted) {
+        return;
+      }
+      final filtered = _filterUnpairedHosts(widget.meshNode.discoveredHosts);
+      if (filtered.length != _discoveredHosts.length) {
+        setState(() {
+          _discoveredHosts = filtered;
+        });
+      }
+      if (_completedPairing || _busy || _scanningQr) {
         return;
       }
       if (peers.length > _initialPeerCount &&
@@ -120,7 +129,7 @@ class _MeshPairingViewState extends State<MeshPairingView> {
         return;
       }
       setState(() {
-        _discoveredHosts = hosts;
+        _discoveredHosts = _filterUnpairedHosts(hosts);
       });
     });
 
@@ -151,6 +160,16 @@ class _MeshPairingViewState extends State<MeshPairingView> {
       serverName: widget.meshNode.localIdentity.deviceName,
       alternateHosts: alternateHosts,
     );
+  }
+
+  List<DiscoveredHost> _filterUnpairedHosts(List<DiscoveredHost> hosts) {
+    final pairedIds = widget.meshNode.peers
+        .where((p) => p.status != PeerConnectionStatus.revoked)
+        .map((p) => p.peer.deviceId)
+        .toSet();
+    return hosts
+        .where((h) => !pairedIds.contains(h.serverId))
+        .toList(growable: false);
   }
 
   void _applyDiscoveredHost(DiscoveredHost host) {
@@ -242,8 +261,11 @@ class _MeshPairingViewState extends State<MeshPairingView> {
       });
     } catch (error) {
       if (mounted) {
+        final hint = error is SocketException
+            ? '\nCheck the IP/port, firewall on port $port, or scan this device\'s QR from the other side.'
+            : '';
         setState(() {
-          _errorText = 'Probe failed: $error';
+          _errorText = 'Probe failed: $error$hint';
           _setBusy(false);
         });
       }
@@ -392,6 +414,13 @@ class _MeshPairingViewState extends State<MeshPairingView> {
             '${(remainingSeconds % 60).toString().padLeft(2, '0')}',
             style: theme.textTheme.bodySmall,
           ),
+          const SizedBox(height: 2),
+          Text(
+            '$_selectedHost:${widget.meshNode.boundPort ?? defaultZyncPort}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
           const SizedBox(height: 4),
           Text(
             '${s.certFingerprintLabel}: $shortFp',
@@ -456,7 +485,10 @@ class _MeshPairingViewState extends State<MeshPairingView> {
                 child: TextField(
                   controller: _hostController,
                   enabled: !_busy,
-                  onChanged: (_) => _probedFingerprint = null,
+                  onChanged: (_) {
+                    _probedFingerprint = null;
+                    _selectedFingerprintPrefix = null;
+                  },
                   decoration: InputDecoration(
                     labelText: s.hostIpLabel,
                     border: const OutlineInputBorder(),
@@ -470,7 +502,10 @@ class _MeshPairingViewState extends State<MeshPairingView> {
                 child: TextField(
                   controller: _portController,
                   enabled: !_busy,
-                  onChanged: (_) => _probedFingerprint = null,
+                  onChanged: (_) {
+                    _probedFingerprint = null;
+                    _selectedFingerprintPrefix = null;
+                  },
                   decoration: InputDecoration(
                     labelText: s.portLabel,
                     border: const OutlineInputBorder(),
