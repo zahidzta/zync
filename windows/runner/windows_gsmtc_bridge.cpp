@@ -22,6 +22,7 @@
 #include <queue>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -351,6 +352,19 @@ class GsmtcBridgeImpl {
     queue_cv_.notify_one();
   }
 
+  void EnqueueDelayedTask(std::chrono::milliseconds delay,
+                          std::function<void()> task) {
+    const auto when = std::chrono::steady_clock::now() + delay;
+    {
+      std::lock_guard<std::mutex> lock(queue_mutex_);
+      if (stopping_) {
+        return;
+      }
+      delayed_tasks_.emplace_back(when, std::move(task));
+    }
+    queue_cv_.notify_one();
+  }
+
   void WorkerLoop() {
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
 
@@ -358,13 +372,40 @@ class GsmtcBridgeImpl {
       std::function<void()> task;
       {
         std::unique_lock<std::mutex> lock(queue_mutex_);
-        queue_cv_.wait(lock,
-                       [this]() { return stopping_ || !tasks_.empty(); });
-        if (stopping_ && tasks_.empty()) {
+        while (true) {
+          if (stopping_ && tasks_.empty()) {
+            delayed_tasks_.clear();
+            break;
+          }
+          const auto now = std::chrono::steady_clock::now();
+          for (auto it = delayed_tasks_.begin(); it != delayed_tasks_.end();) {
+            if (it->first <= now) {
+              tasks_.push(std::move(it->second));
+              it = delayed_tasks_.erase(it);
+            } else {
+              ++it;
+            }
+          }
+          if (!tasks_.empty()) {
+            task = std::move(tasks_.front());
+            tasks_.pop();
+            break;
+          }
+          if (delayed_tasks_.empty()) {
+            queue_cv_.wait(lock);
+          } else {
+            auto next_deadline = delayed_tasks_.front().first;
+            for (const auto& entry : delayed_tasks_) {
+              if (entry.first < next_deadline) {
+                next_deadline = entry.first;
+              }
+            }
+            queue_cv_.wait_until(lock, next_deadline);
+          }
+        }
+        if (stopping_ && !task) {
           break;
         }
-        task = std::move(tasks_.front());
-        tasks_.pop();
       }
       try {
         task();
@@ -476,10 +517,7 @@ class GsmtcBridgeImpl {
 
   void RefreshBoundSession() {
     auto next_session = ResolveTargetSession();
-    const bool same_session =
-        (active_session_ && next_session &&
-         active_session_.SourceAppUserModelId() ==
-             next_session.SourceAppUserModelId());
+    const bool same_session = (active_session_ == next_session);
 
     if (!same_session) {
       RevokeSessionTokens();
@@ -519,6 +557,15 @@ class GsmtcBridgeImpl {
     std::vector<uint8_t> next_artwork;
 
     if (active_session_) {
+      std::string app_id_utf8;
+      try {
+        char app_id_buf[256];
+        CopyHStringToUtf8Buffer(active_session_.SourceAppUserModelId(),
+                                app_id_buf, sizeof(app_id_buf));
+        app_id_utf8 = app_id_buf;
+      } catch (...) {
+      }
+
       try {
         const auto playback_info = active_session_.GetPlaybackInfo();
         if (playback_info) {
@@ -543,27 +590,36 @@ class GsmtcBridgeImpl {
                                   sizeof(next.title));
           CopyHStringToUtf8Buffer(media_props.Artist(), next.artist,
                                   sizeof(next.artist));
-          try {
-            const auto thumb_ref = media_props.Thumbnail();
-            if (thumb_ref) {
-              const auto stream = thumb_ref.OpenReadAsync().get();
-              if (stream) {
-                const uint64_t raw_size = stream.Size();
-                if (raw_size > 0 && raw_size <= kMaxArtworkBytes) {
-                  const uint32_t byte_count = static_cast<uint32_t>(raw_size);
-                  winrt::Windows::Storage::Streams::DataReader reader(stream);
-                  const uint32_t loaded = reader.LoadAsync(byte_count).get();
-                  if (loaded > 0) {
-                    next_artwork.resize(loaded);
-                    reader.ReadBytes(next_artwork);
+          const std::string art_key = app_id_utf8 + "\n" + next.title + "\n" +
+                                      next.artist;
+          if (art_key == cached_artwork_key_ && !cached_artwork_.empty()) {
+            next_artwork = cached_artwork_;
+          } else {
+            cached_artwork_key_ = art_key;
+            cached_artwork_.clear();
+            try {
+              const auto thumb_ref = media_props.Thumbnail();
+              if (thumb_ref) {
+                const auto stream = thumb_ref.OpenReadAsync().get();
+                if (stream) {
+                  const uint64_t raw_size = stream.Size();
+                  if (raw_size > 0 && raw_size <= kMaxArtworkBytes) {
+                    const uint32_t byte_count = static_cast<uint32_t>(raw_size);
+                    winrt::Windows::Storage::Streams::DataReader reader(stream);
+                    const uint32_t loaded = reader.LoadAsync(byte_count).get();
+                    if (loaded > 0) {
+                      cached_artwork_.resize(loaded);
+                      reader.ReadBytes(cached_artwork_);
+                    }
+                    reader.Close();
                   }
-                  reader.Close();
+                  stream.Close();
                 }
-                stream.Close();
               }
+            } catch (...) {
+              cached_artwork_.clear();
             }
-          } catch (...) {
-            next_artwork.clear();
+            next_artwork = cached_artwork_;
           }
         }
       } catch (...) {
@@ -605,6 +661,9 @@ class GsmtcBridgeImpl {
         }
       } catch (...) {
       }
+    } else {
+      cached_artwork_key_.clear();
+      cached_artwork_.clear();
     }
 
     if (next.updated_at_epoch_ms == 0) {
@@ -641,6 +700,9 @@ class GsmtcBridgeImpl {
 
     EnqueueTask([this, &fn, &result, &done_mutex, &done_cv, &finished]() {
       try {
+        if (!active_session_) {
+          RefreshBoundSession();
+        }
         auto session = active_session_;
         if (!session) {
           session = ResolveTargetSession();
@@ -656,7 +718,11 @@ class GsmtcBridgeImpl {
         finished = true;
       }
       done_cv.notify_one();
-      RefreshSnapshot();
+      RefreshBoundSession();
+      EnqueueDelayedTask(std::chrono::milliseconds(250),
+                         [this]() { RefreshBoundSession(); });
+      EnqueueDelayedTask(std::chrono::milliseconds(800),
+                         [this]() { RefreshBoundSession(); });
     });
 
     std::unique_lock<std::mutex> lock(done_mutex);
@@ -779,6 +845,9 @@ class GsmtcBridgeImpl {
   std::mutex queue_mutex_;
   std::condition_variable queue_cv_;
   std::queue<std::function<void()>> tasks_;
+  std::vector<std::pair<std::chrono::steady_clock::time_point,
+                        std::function<void()>>>
+      delayed_tasks_;
   bool stopping_ = false;
   std::thread worker_;
 
@@ -786,6 +855,9 @@ class GsmtcBridgeImpl {
   ZyncGsmtcSnapshot latest_snapshot_{};
   std::vector<uint8_t> latest_artwork_;
   bool has_emitted_ = false;
+
+  std::string cached_artwork_key_;
+  std::vector<uint8_t> cached_artwork_;
 
   GlobalSystemMediaTransportControlsSessionManager manager_{nullptr};
   GlobalSystemMediaTransportControlsSession active_session_{nullptr};

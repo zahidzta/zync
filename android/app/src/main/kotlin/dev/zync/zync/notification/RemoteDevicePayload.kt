@@ -45,6 +45,8 @@ data class RemoteDevicePayload(
         return if (artist.isNotBlank()) "$artist · Vol $vol%" else "Vol $vol%"
     }
 
+    fun volumeLabel(): String = volumePercent?.let { "Vol $it%" } ?: "Vol --"
+
     fun estimatedPositionMs(nowEpochMs: Long = System.currentTimeMillis()): Long {
         if (!isPlaying || updatedAtEpochMs <= 0L) {
             return positionMs.coerceAtLeast(0L)
@@ -54,12 +56,22 @@ data class RemoteDevicePayload(
         return if (durationMs > 0L) raw.coerceAtMost(durationMs) else raw
     }
 
-    fun resolveArtworkBitmap(): Bitmap {
+    fun resolveArtworkBitmap(maxDim: Int = 192): Bitmap {
         val bytes = artworkBytes
         if (bytes != null && bytes.isNotEmpty()) {
             try {
                 val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 if (decoded != null) {
+                    if (decoded.width > maxDim || decoded.height > maxDim) {
+                        val scale = maxDim.toFloat() / maxOf(decoded.width, decoded.height)
+                        val targetWidth = (decoded.width * scale).toInt().coerceAtLeast(1)
+                        val targetHeight = (decoded.height * scale).toInt().coerceAtLeast(1)
+                        val scaled = Bitmap.createScaledBitmap(decoded, targetWidth, targetHeight, true)
+                        if (scaled !== decoded) {
+                            decoded.recycle()
+                        }
+                        return scaled
+                    }
                     return decoded
                 }
             } catch (_: Exception) {

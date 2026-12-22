@@ -6,6 +6,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 namespace zync {
@@ -20,6 +21,10 @@ constexpr const char* kDbusPropertiesInterface =
 constexpr int kDbusTimeoutMs = 400;
 constexpr gsize kMaxArtworkBytes = 524288;
 constexpr int kVolumeStepPercent = 5;
+constexpr int kRefreshCoalesceMs = 40;
+constexpr int kPositionDriftToleranceMs = 1500;
+constexpr auto kVolumePollInterval = std::chrono::seconds(2);
+constexpr auto kCommandFollowUpRefreshDelay = std::chrono::milliseconds(250);
 
 bool RunCommandCapture(const char* const* argv, std::string* out_stdout) {
   g_autofree gchar* std_out = nullptr;
@@ -106,6 +111,34 @@ std::string ReadMetadataString(GVariant* metadata, const char* key) {
   return "";
 }
 
+bool SnapshotsSemanticallyEqual(const LinuxMediaSnapshot& prev,
+                                const LinuxMediaSnapshot& next) {
+  if (prev.title != next.title || prev.artist != next.artist ||
+      prev.status != next.status || prev.duration_ms != next.duration_ms ||
+      prev.can_play != next.can_play || prev.can_pause != next.can_pause ||
+      prev.can_next != next.can_next ||
+      prev.can_previous != next.can_previous ||
+      prev.can_seek != next.can_seek ||
+      prev.volume_percent != next.volume_percent ||
+      prev.artwork_bytes != next.artwork_bytes) {
+    return false;
+  }
+
+  if (prev.status == "playing" && next.status == "playing" &&
+      prev.has_updated_at && next.has_updated_at) {
+    const int64_t elapsed =
+        std::max<int64_t>(0, next.updated_at_epoch_ms - prev.updated_at_epoch_ms);
+    int64_t expected_pos = prev.position_ms + elapsed;
+    if (next.duration_ms > 0 && expected_pos > next.duration_ms) {
+      expected_pos = next.duration_ms;
+    }
+    return std::abs(next.position_ms - expected_pos) <=
+           kPositionDriftToleranceMs;
+  }
+
+  return prev.position_ms == next.position_ms;
+}
+
 }  // namespace
 
 LinuxMprisBridge::LinuxMprisBridge() = default;
@@ -151,17 +184,19 @@ void LinuxMprisBridge::Start(StateCallback callback) {
       nullptr, G_DBUS_SIGNAL_FLAGS_NONE, &LinuxMprisBridge::OnSeeked, this,
       nullptr);
 
-  RefreshAllPlayers();
-  SelectAndEmit(true);
-  volume_poll_timer_id_ =
-      g_timeout_add_seconds(2, &LinuxMprisBridge::OnVolumePollTimer, this);
+  {
+    std::lock_guard<std::mutex> lock(queue_mutex_);
+    stopping_ = false;
+    tasks_.clear();
+    delayed_tasks_.clear();
+    refresh_pending_ = true;
+    refresh_earliest_ = std::chrono::steady_clock::now();
+  }
+  next_volume_poll_ = std::chrono::steady_clock::now();
+  worker_ = std::thread(&LinuxMprisBridge::WorkerLoop, this);
 }
 
 void LinuxMprisBridge::Stop() {
-  if (volume_poll_timer_id_ != 0) {
-    g_source_remove(volume_poll_timer_id_);
-    volume_poll_timer_id_ = 0;
-  }
   if (connection_ != nullptr) {
     if (name_owner_sub_id_ != 0) {
       g_dbus_connection_signal_unsubscribe(connection_, name_owner_sub_id_);
@@ -175,37 +210,240 @@ void LinuxMprisBridge::Stop() {
       g_dbus_connection_signal_unsubscribe(connection_, seeked_sub_id_);
       seeked_sub_id_ = 0;
     }
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(queue_mutex_);
+    stopping_ = true;
+    tasks_.clear();
+    delayed_tasks_.clear();
+    refresh_pending_ = false;
+  }
+  queue_cv_.notify_all();
+
+  if (worker_.joinable()) {
+    worker_.join();
+  }
+
+  if (connection_ != nullptr) {
     g_object_unref(connection_);
     connection_ = nullptr;
   }
+
   players_.clear();
   active_bus_name_.clear();
   active_track_id_.clear();
   cached_art_url_.clear();
   cached_art_bytes_.clear();
+  volume_backend_ = VolumeBackend::kUnknown;
+  cached_system_volume_ = -1;
   callback_ = nullptr;
-  has_emitted_ = false;
+
+  {
+    std::lock_guard<std::mutex> lock(snapshot_mutex_);
+    has_emitted_ = false;
+  }
 }
 
 LinuxMediaSnapshot LinuxMprisBridge::GetCurrentSnapshot() {
-  if (connection_ != nullptr) {
-    RefreshAllPlayers();
-    SelectAndEmit(false);
-  }
+  std::lock_guard<std::mutex> lock(snapshot_mutex_);
   return last_snapshot_;
 }
 
-bool LinuxMprisBridge::Play() { return CallPlayerMethod("Play", nullptr); }
-
-bool LinuxMprisBridge::Pause() { return CallPlayerMethod("Pause", nullptr); }
-
-bool LinuxMprisBridge::Next() { return CallPlayerMethod("Next", nullptr); }
-
-bool LinuxMprisBridge::Previous() {
-  return CallPlayerMethod("Previous", nullptr);
+void LinuxMprisBridge::RequestRefresh() {
+  ScheduleCoalescedRefresh(kRefreshCoalesceMs);
 }
 
-bool LinuxMprisBridge::Seek(int64_t position_ms) {
+bool LinuxMprisBridge::EnqueueTask(std::function<void()> task) {
+  {
+    std::lock_guard<std::mutex> lock(queue_mutex_);
+    if (stopping_ || !worker_.joinable()) {
+      return false;
+    }
+    tasks_.push_back(std::move(task));
+  }
+  queue_cv_.notify_one();
+  return true;
+}
+
+void LinuxMprisBridge::EnqueueDelayedTask(std::chrono::milliseconds delay,
+                                          std::function<void()> task) {
+  const auto when = std::chrono::steady_clock::now() + delay;
+  {
+    std::lock_guard<std::mutex> lock(queue_mutex_);
+    if (stopping_) {
+      return;
+    }
+    delayed_tasks_.emplace_back(when, std::move(task));
+  }
+  queue_cv_.notify_one();
+}
+
+void LinuxMprisBridge::ScheduleCoalescedRefresh(int delay_ms) {
+  const auto now = std::chrono::steady_clock::now();
+  const auto target =
+      delay_ms > 0 ? now + std::chrono::milliseconds(delay_ms) : now;
+  {
+    std::lock_guard<std::mutex> lock(queue_mutex_);
+    if (stopping_) {
+      return;
+    }
+    if (!refresh_pending_ || target < refresh_earliest_) {
+      refresh_earliest_ = target;
+    }
+    refresh_pending_ = true;
+  }
+  queue_cv_.notify_one();
+}
+
+void LinuxMprisBridge::WorkerLoop() {
+  while (true) {
+    std::function<void()> task;
+    bool run_refresh = false;
+    bool run_volume_poll = false;
+
+    {
+      std::unique_lock<std::mutex> lock(queue_mutex_);
+      while (true) {
+        if (stopping_) {
+          return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+
+        // Promote any due delayed tasks into the immediate queue.
+        for (auto it = delayed_tasks_.begin(); it != delayed_tasks_.end();) {
+          if (it->first <= now) {
+            tasks_.push_back(std::move(it->second));
+            it = delayed_tasks_.erase(it);
+          } else {
+            ++it;
+          }
+        }
+
+        if (!tasks_.empty()) {
+          task = std::move(tasks_.front());
+          tasks_.pop_front();
+          break;
+        }
+        if (refresh_pending_ && now >= refresh_earliest_) {
+          refresh_pending_ = false;
+          run_refresh = true;
+          break;
+        }
+        if (now >= next_volume_poll_) {
+          next_volume_poll_ = now + kVolumePollInterval;
+          run_volume_poll = true;
+          break;
+        }
+
+        auto next_wake = next_volume_poll_;
+        if (refresh_pending_ && refresh_earliest_ < next_wake) {
+          next_wake = refresh_earliest_;
+        }
+        for (const auto& delayed : delayed_tasks_) {
+          if (delayed.first < next_wake) {
+            next_wake = delayed.first;
+          }
+        }
+        queue_cv_.wait_until(lock, next_wake);
+      }
+    }
+
+    if (task) {
+      task();
+    } else if (run_refresh) {
+      RefreshAllPlayers();
+      SelectAndEmit(false);
+    } else if (run_volume_poll) {
+      PollSystemVolume();
+    }
+  }
+}
+
+void LinuxMprisBridge::DispatchPlayerCommand(const char* method_name,
+                                             CommandCallback done) {
+  auto callback_copy = done;
+  const bool enqueued = EnqueueTask([this, method_name,
+                                     done = std::move(done)]() {
+    const bool ok = CallPlayerMethod(method_name, nullptr);
+    if (done) {
+      done(ok);
+    }
+    RefreshAllPlayers();
+    SelectAndEmit(false);
+    EnqueueDelayedTask(kCommandFollowUpRefreshDelay, [this]() {
+      RefreshAllPlayers();
+      SelectAndEmit(false);
+    });
+  });
+  if (!enqueued && callback_copy) {
+    callback_copy(false);
+  }
+}
+
+void LinuxMprisBridge::PlayAsync(CommandCallback done) {
+  DispatchPlayerCommand("Play", std::move(done));
+}
+
+void LinuxMprisBridge::PauseAsync(CommandCallback done) {
+  DispatchPlayerCommand("Pause", std::move(done));
+}
+
+void LinuxMprisBridge::NextAsync(CommandCallback done) {
+  DispatchPlayerCommand("Next", std::move(done));
+}
+
+void LinuxMprisBridge::PreviousAsync(CommandCallback done) {
+  DispatchPlayerCommand("Previous", std::move(done));
+}
+
+void LinuxMprisBridge::SeekAsync(int64_t position_ms, CommandCallback done) {
+  auto callback_copy = done;
+  const bool enqueued =
+      EnqueueTask([this, position_ms, done = std::move(done)]() {
+        const bool ok = SeekInternal(position_ms);
+        if (done) {
+          done(ok);
+        }
+        RefreshAllPlayers();
+        SelectAndEmit(false);
+        EnqueueDelayedTask(kCommandFollowUpRefreshDelay, [this]() {
+          RefreshAllPlayers();
+          SelectAndEmit(false);
+        });
+      });
+  if (!enqueued && callback_copy) {
+    callback_copy(false);
+  }
+}
+
+void LinuxMprisBridge::VolumeUpAsync(CommandCallback done) {
+  auto callback_copy = done;
+  const bool enqueued = EnqueueTask([this, done = std::move(done)]() {
+    const bool ok = AdjustVolume(kVolumeStepPercent);
+    if (done) {
+      done(ok);
+    }
+  });
+  if (!enqueued && callback_copy) {
+    callback_copy(false);
+  }
+}
+
+void LinuxMprisBridge::VolumeDownAsync(CommandCallback done) {
+  auto callback_copy = done;
+  const bool enqueued = EnqueueTask([this, done = std::move(done)]() {
+    const bool ok = AdjustVolume(-kVolumeStepPercent);
+    if (done) {
+      done(ok);
+    }
+  });
+  if (!enqueued && callback_copy) {
+    callback_copy(false);
+  }
+}
+
+bool LinuxMprisBridge::SeekInternal(int64_t position_ms) {
   if (connection_ == nullptr) {
     return false;
   }
@@ -227,102 +465,195 @@ bool LinuxMprisBridge::Seek(int64_t position_ms) {
     return CallPlayerMethod("SetPosition", params);
   }
 
-  const int64_t delta_us = (clamped_ms - last_snapshot_.position_ms) * 1000;
+  int64_t current_pos_ms = 0;
+  {
+    std::lock_guard<std::mutex> lock(snapshot_mutex_);
+    current_pos_ms = last_snapshot_.position_ms;
+  }
+  const int64_t delta_us = (clamped_ms - current_pos_ms) * 1000;
   GVariant* params = g_variant_new("(x)", delta_us);
   return CallPlayerMethod("Seek", params);
 }
 
-bool LinuxMprisBridge::VolumeUp() { return AdjustVolume(kVolumeStepPercent); }
-
-bool LinuxMprisBridge::VolumeDown() {
-  return AdjustVolume(-kVolumeStepPercent);
+bool LinuxMprisBridge::TryQueryWpctlVolume(int32_t* out_percent) {
+  std::string output;
+  const char* const wpctl_vol_argv[] = {"wpctl", "get-volume",
+                                        "@DEFAULT_AUDIO_SINK@", nullptr};
+  if (!RunCommandCapture(wpctl_vol_argv, &output)) {
+    return false;
+  }
+  if (output.find("[MUTED]") != std::string::npos) {
+    *out_percent = 0;
+    return true;
+  }
+  const auto colon = output.find(':');
+  if (colon == std::string::npos) {
+    return false;
+  }
+  const double raw = std::atof(output.c_str() + colon + 1);
+  *out_percent =
+      std::clamp(static_cast<int32_t>(std::lround(raw * 100.0)), 0, 100);
+  return true;
 }
 
-int32_t LinuxMprisBridge::QuerySystemVolumePercent() {
+bool LinuxMprisBridge::TryQueryPactlVolume(int32_t* out_percent) {
   std::string output;
   const char* const pactl_mute_argv[] = {"pactl", "get-sink-mute",
                                          "@DEFAULT_SINK@", nullptr};
-  if (RunCommandCapture(pactl_mute_argv, &output)) {
-    if (ToLowerAscii(output).find("yes") != std::string::npos) {
-      return 0;
-    }
-    output.clear();
-    const char* const pactl_vol_argv[] = {"pactl", "get-sink-volume",
-                                          "@DEFAULT_SINK@", nullptr};
-    if (RunCommandCapture(pactl_vol_argv, &output)) {
-      const auto pct_pos = output.find('%');
-      if (pct_pos != std::string::npos) {
-        size_t start = pct_pos;
-        while (start > 0 &&
-               std::isdigit(static_cast<unsigned char>(output[start - 1]))) {
-          --start;
-        }
-        if (start < pct_pos) {
-          const int val = std::atoi(output.substr(start, pct_pos - start).c_str());
-          return std::clamp(val, 0, 100);
-        }
-      }
-    }
+  if (!RunCommandCapture(pactl_mute_argv, &output)) {
+    return false;
   }
-
+  if (ToLowerAscii(output).find("yes") != std::string::npos) {
+    *out_percent = 0;
+    return true;
+  }
   output.clear();
-  const char* const wpctl_vol_argv[] = {"wpctl", "get-volume",
-                                        "@DEFAULT_AUDIO_SINK@", nullptr};
-  if (RunCommandCapture(wpctl_vol_argv, &output)) {
-    if (output.find("[MUTED]") != std::string::npos) {
-      return 0;
+  const char* const pactl_vol_argv[] = {"pactl", "get-sink-volume",
+                                        "@DEFAULT_SINK@", nullptr};
+  if (!RunCommandCapture(pactl_vol_argv, &output)) {
+    return false;
+  }
+  const auto pct_pos = output.find('%');
+  if (pct_pos == std::string::npos) {
+    return false;
+  }
+  size_t start = pct_pos;
+  while (start > 0 &&
+         std::isdigit(static_cast<unsigned char>(output[start - 1]))) {
+    --start;
+  }
+  if (start >= pct_pos) {
+    return false;
+  }
+  const int val = std::atoi(output.substr(start, pct_pos - start).c_str());
+  *out_percent = std::clamp(val, 0, 100);
+  return true;
+}
+
+int32_t LinuxMprisBridge::QuerySystemVolumePercent() {
+  int32_t percent = -1;
+
+  if (volume_backend_ == VolumeBackend::kWpctl) {
+    if (TryQueryWpctlVolume(&percent)) {
+      return percent;
     }
-    const auto colon = output.find(':');
-    if (colon != std::string::npos) {
-      const double raw = std::atof(output.c_str() + colon + 1);
-      return std::clamp(static_cast<int32_t>(std::lround(raw * 100.0)), 0, 100);
+    volume_backend_ = VolumeBackend::kUnknown;
+  } else if (volume_backend_ == VolumeBackend::kPactl) {
+    if (TryQueryPactlVolume(&percent)) {
+      return percent;
     }
+    volume_backend_ = VolumeBackend::kUnknown;
+  } else if (volume_backend_ == VolumeBackend::kNone) {
+    return -1;
   }
 
+  // Prefer single-call wpctl over two-call pactl.
+  if (TryQueryWpctlVolume(&percent)) {
+    volume_backend_ = VolumeBackend::kWpctl;
+    return percent;
+  }
+  if (TryQueryPactlVolume(&percent)) {
+    volume_backend_ = VolumeBackend::kPactl;
+    return percent;
+  }
+
+  volume_backend_ = VolumeBackend::kNone;
   return -1;
+}
+
+bool LinuxMprisBridge::TrySetWpctlVolume(int target_percent, bool unmute) {
+  if (unmute) {
+    const char* const wpctl_unmute[] = {"wpctl", "set-mute",
+                                        "@DEFAULT_AUDIO_SINK@", "0", nullptr};
+    RunCommandCapture(wpctl_unmute, nullptr);
+  }
+  const std::string target_arg = std::to_string(target_percent) + "%";
+  const char* const wpctl_set[] = {"wpctl", "set-volume", "-l", "1.0",
+                                   "@DEFAULT_AUDIO_SINK@", target_arg.c_str(),
+                                   nullptr};
+  return RunCommandCapture(wpctl_set, nullptr);
+}
+
+bool LinuxMprisBridge::TrySetPactlVolume(int target_percent, bool unmute) {
+  if (unmute) {
+    const char* const unmute_argv[] = {"pactl", "set-sink-mute",
+                                       "@DEFAULT_SINK@", "0", nullptr};
+    RunCommandCapture(unmute_argv, nullptr);
+  }
+  const std::string target_arg = std::to_string(target_percent) + "%";
+  const char* const pactl_set_argv[] = {"pactl", "set-sink-volume",
+                                        "@DEFAULT_SINK@", target_arg.c_str(),
+                                        nullptr};
+  return RunCommandCapture(pactl_set_argv, nullptr);
+}
+
+void LinuxMprisBridge::PollSystemVolume() {
+  if (volume_backend_ == VolumeBackend::kNone) {
+    return;
+  }
+  const int32_t sys_vol = QuerySystemVolumePercent();
+  if (sys_vol >= 0 && sys_vol != cached_system_volume_) {
+    cached_system_volume_ = sys_vol;
+    SelectAndEmit(false);
+  }
 }
 
 bool LinuxMprisBridge::AdjustVolume(int delta_percent) {
   bool adjusted = false;
-  const int32_t current_sys = QuerySystemVolumePercent();
+  int32_t current_sys = cached_system_volume_;
+  if (current_sys < 0 && volume_backend_ != VolumeBackend::kNone) {
+    current_sys = QuerySystemVolumePercent();
+  }
 
   if (current_sys >= 0) {
     const int target = std::clamp(current_sys + delta_percent, 0, 100);
-    const std::string target_arg = std::to_string(target) + "%";
-    if (delta_percent > 0) {
-      const char* const unmute_argv[] = {"pactl", "set-sink-mute",
-                                         "@DEFAULT_SINK@", "0", nullptr};
-      RunCommandCapture(unmute_argv, nullptr);
-    }
-    const char* const pactl_set_argv[] = {"pactl", "set-sink-volume",
-                                          "@DEFAULT_SINK@", target_arg.c_str(),
-                                          nullptr};
-    adjusted = RunCommandCapture(pactl_set_argv, nullptr);
+    const bool unmute = delta_percent > 0 && current_sys == 0;
 
-    if (!adjusted) {
-      if (delta_percent > 0) {
-        const char* const wpctl_unmute[] = {"wpctl", "set-mute",
-                                            "@DEFAULT_AUDIO_SINK@", "0",
-                                            nullptr};
-        RunCommandCapture(wpctl_unmute, nullptr);
+    if (volume_backend_ == VolumeBackend::kWpctl) {
+      adjusted = TrySetWpctlVolume(target, unmute);
+      if (!adjusted) {
+        volume_backend_ = VolumeBackend::kUnknown;
       }
-      const std::string step_arg =
-          std::to_string(std::abs(delta_percent)) + (delta_percent >= 0 ? "%+" : "%-");
-      const char* const wpctl_set[] = {"wpctl", "set-volume", "-l", "1.0",
-                                       "@DEFAULT_AUDIO_SINK@", step_arg.c_str(),
-                                       nullptr};
-      adjusted = RunCommandCapture(wpctl_set, nullptr);
+    } else if (volume_backend_ == VolumeBackend::kPactl) {
+      adjusted = TrySetPactlVolume(target, unmute);
+      if (!adjusted) {
+        volume_backend_ = VolumeBackend::kUnknown;
+      }
+    }
+
+    if (!adjusted && volume_backend_ == VolumeBackend::kUnknown) {
+      if (TrySetWpctlVolume(target, unmute)) {
+        volume_backend_ = VolumeBackend::kWpctl;
+        adjusted = true;
+      } else if (TrySetPactlVolume(target, unmute)) {
+        volume_backend_ = VolumeBackend::kPactl;
+        adjusted = true;
+      } else {
+        volume_backend_ = VolumeBackend::kNone;
+      }
+    }
+
+    if (adjusted) {
+      const int32_t updated = QuerySystemVolumePercent();
+      cached_system_volume_ = updated >= 0 ? updated : target;
+      SelectAndEmit(false);
+      return true;
     }
   }
 
-  if (!adjusted && connection_ != nullptr) {
+  if (connection_ != nullptr) {
     if (active_bus_name_.empty()) {
       RefreshAllPlayers();
       SelectAndEmit(false);
     }
     if (!active_bus_name_.empty()) {
-      const int32_t base =
-          last_snapshot_.volume_percent >= 0 ? last_snapshot_.volume_percent : 50;
+      int32_t base = 50;
+      {
+        std::lock_guard<std::mutex> lock(snapshot_mutex_);
+        if (last_snapshot_.volume_percent >= 0) {
+          base = last_snapshot_.volume_percent;
+        }
+      }
       const double target =
           std::clamp((base + delta_percent) / 100.0, 0.0, 1.0);
       g_autoptr(GError) error = nullptr;
@@ -333,26 +664,11 @@ bool LinuxMprisBridge::AdjustVolume(int delta_percent) {
                         g_variant_new_double(target)),
           nullptr, G_DBUS_CALL_FLAGS_NONE, kDbusTimeoutMs, nullptr, &error);
       adjusted = (reply != nullptr && error == nullptr);
+      RefreshAllPlayers();
+      SelectAndEmit(false);
     }
   }
-
-  if (connection_ != nullptr) {
-    RefreshAllPlayers();
-  }
-  SelectAndEmit(false);
   return adjusted;
-}
-
-gboolean LinuxMprisBridge::OnVolumePollTimer(gpointer user_data) {
-  auto* self = static_cast<LinuxMprisBridge*>(user_data);
-  if (self == nullptr) {
-    return G_SOURCE_REMOVE;
-  }
-  const int32_t sys_vol = self->QuerySystemVolumePercent();
-  if (sys_vol >= 0 && sys_vol != self->last_snapshot_.volume_percent) {
-    self->SelectAndEmit(false);
-  }
-  return G_SOURCE_CONTINUE;
 }
 
 bool LinuxMprisBridge::CallPlayerMethod(const char* method_name,
@@ -579,17 +895,25 @@ void LinuxMprisBridge::SelectAndEmit(bool force_emit) {
     cached_art_bytes_.clear();
   }
 
-  const int32_t sys_vol = QuerySystemVolumePercent();
-  if (sys_vol >= 0) {
-    next.volume_percent = sys_vol;
+  if (cached_system_volume_ >= 0) {
+    next.volume_percent = cached_system_volume_;
   }
 
-  if (force_emit || !has_emitted_ || next != last_snapshot_) {
-    last_snapshot_ = std::move(next);
-    has_emitted_ = true;
-    if (callback_) {
-      callback_(last_snapshot_);
+  LinuxMediaSnapshot snapshot_copy;
+  bool should_emit = false;
+  {
+    std::lock_guard<std::mutex> lock(snapshot_mutex_);
+    if (force_emit || !has_emitted_ ||
+        !SnapshotsSemanticallyEqual(last_snapshot_, next)) {
+      last_snapshot_ = std::move(next);
+      has_emitted_ = true;
+      snapshot_copy = last_snapshot_;
+      should_emit = true;
     }
+  }
+
+  if (should_emit && callback_) {
+    callback_(snapshot_copy);
   }
 }
 
@@ -621,8 +945,7 @@ void LinuxMprisBridge::OnNameOwnerChanged(GDBusConnection* connection,
   if (!IsMprisBusName(bus_name) || IsOwnSessionBusName(bus_name)) {
     return;
   }
-  self->RefreshAllPlayers();
-  self->SelectAndEmit(false);
+  self->ScheduleCoalescedRefresh(kRefreshCoalesceMs);
 }
 
 void LinuxMprisBridge::OnPropertiesChanged(GDBusConnection* connection,
@@ -643,8 +966,7 @@ void LinuxMprisBridge::OnPropertiesChanged(GDBusConnection* connection,
   if (self == nullptr) {
     return;
   }
-  self->RefreshAllPlayers();
-  self->SelectAndEmit(false);
+  self->ScheduleCoalescedRefresh(kRefreshCoalesceMs);
 }
 
 void LinuxMprisBridge::OnSeeked(GDBusConnection* connection,
@@ -665,8 +987,7 @@ void LinuxMprisBridge::OnSeeked(GDBusConnection* connection,
   if (self == nullptr) {
     return;
   }
-  self->RefreshAllPlayers();
-  self->SelectAndEmit(false);
+  self->ScheduleCoalescedRefresh(0);
 }
 
 }  // namespace zync

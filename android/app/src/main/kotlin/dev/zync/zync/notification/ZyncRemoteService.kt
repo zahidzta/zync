@@ -19,6 +19,8 @@ import android.os.PowerManager
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -42,8 +44,6 @@ class ZyncRemoteService : Service() {
 
         private const val CUSTOM_VOLUME_DOWN = "dev.zync.zync.custom.VOLUME_DOWN"
         private const val CUSTOM_VOLUME_UP = "dev.zync.zync.custom.VOLUME_UP"
-        private const val CUSTOM_DEVICE_PREV = "dev.zync.zync.custom.DEVICE_PREV"
-        private const val CUSTOM_DEVICE_NEXT = "dev.zync.zync.custom.DEVICE_NEXT"
         private const val CUSTOM_DISMISS_REVOKE = "dev.zync.zync.custom.DISMISS_REVOKE"
     }
 
@@ -171,117 +171,80 @@ class ZyncRemoteService : Service() {
         devices: List<RemoteDevicePayload>,
         activeIndex: Int,
     ) {
+        releaseVariantBSession()
+
         val active = devices[activeIndex]
         val showArrows = devices.size > 1
-
-        val session = variantBSession ?: MediaSessionCompat(this, "ZyncRemoteB").also {
-            it.isActive = true
-            variantBSession = it
+        val arrowVisibility = if (showArrows) View.VISIBLE else View.GONE
+        val artwork = active.resolveArtworkBitmap(192)
+        val playPauseIcon = if (active.isPlaying) {
+            R.drawable.ic_media_pause
+        } else {
+            R.drawable.ic_media_play
+        }
+        val deviceHeader = if (showArrows) {
+            "${active.deviceName} (${activeIndex + 1}/${devices.size})"
+        } else {
+            active.deviceName
         }
 
-        session.setCallback(
-            object : MediaSessionCompat.Callback() {
-                override fun onPlay() {
-                    acquireActionWakeLock()
-                    ZyncAndroidBridge.emitAction("play", active.deviceId)
-                }
+        val prevDeviceIntent = createActionPendingIntent(301, "devicePrev", null)
+        val prevTrackIntent = createActionPendingIntent(302, "previous", active.deviceId)
+        val playPauseIntent = createActionPendingIntent(303, "togglePlayPause", active.deviceId)
+        val nextTrackIntent = createActionPendingIntent(304, "next", active.deviceId)
+        val nextDeviceIntent = createActionPendingIntent(305, "deviceNext", null)
+        val volDownIntent = createActionPendingIntent(306, "volumeDown", active.deviceId)
+        val volUpIntent = createActionPendingIntent(307, "volumeUp", active.deviceId)
 
-                override fun onPause() {
-                    acquireActionWakeLock()
-                    ZyncAndroidBridge.emitAction("pause", active.deviceId)
-                }
+        val collapsedViews = RemoteViews(packageName, R.layout.notification_remote_collapsed).apply {
+            setImageViewBitmap(R.id.notif_artwork, artwork)
+            setTextViewText(R.id.notif_title, active.title)
+            setTextViewText(R.id.notif_subtitle, "${active.deviceName} · ${active.artistWithVolume()}")
+            setImageViewResource(R.id.notif_btn_play_pause, playPauseIcon)
+            setOnClickPendingIntent(R.id.notif_btn_play_pause, playPauseIntent)
+            setViewVisibility(R.id.notif_btn_device_prev, arrowVisibility)
+            setViewVisibility(R.id.notif_btn_device_next, arrowVisibility)
+            if (showArrows) {
+                setOnClickPendingIntent(R.id.notif_btn_device_prev, prevDeviceIntent)
+                setOnClickPendingIntent(R.id.notif_btn_device_next, nextDeviceIntent)
+            }
+        }
 
-                override fun onSkipToNext() {
-                    acquireActionWakeLock()
-                    ZyncAndroidBridge.emitAction("next", active.deviceId)
-                }
+        val expandedViews = RemoteViews(packageName, R.layout.notification_remote_expanded).apply {
+            setImageViewBitmap(R.id.notif_artwork, artwork)
+            setTextViewText(R.id.notif_device_name, deviceHeader)
+            setTextViewText(R.id.notif_title, active.title)
+            setTextViewText(R.id.notif_artist, active.artist)
+            setTextViewText(R.id.notif_volume_label, active.volumeLabel())
+            setViewVisibility(R.id.notif_btn_device_prev, arrowVisibility)
+            setViewVisibility(R.id.notif_btn_device_next, arrowVisibility)
+            if (showArrows) {
+                setOnClickPendingIntent(R.id.notif_btn_device_prev, prevDeviceIntent)
+                setOnClickPendingIntent(R.id.notif_btn_device_next, nextDeviceIntent)
+            }
+            setOnClickPendingIntent(R.id.notif_btn_prev, prevTrackIntent)
+            setImageViewResource(R.id.notif_btn_play_pause, playPauseIcon)
+            setOnClickPendingIntent(R.id.notif_btn_play_pause, playPauseIntent)
+            setOnClickPendingIntent(R.id.notif_btn_next, nextTrackIntent)
+            setOnClickPendingIntent(R.id.notif_btn_vol_down, volDownIntent)
+            setOnClickPendingIntent(R.id.notif_btn_vol_up, volUpIntent)
+        }
 
-                override fun onSkipToPrevious() {
-                    acquireActionWakeLock()
-                    ZyncAndroidBridge.emitAction("previous", active.deviceId)
-                }
-
-                override fun onSeekTo(pos: Long) {
-                    acquireActionWakeLock()
-                    ZyncAndroidBridge.emitAction("seek", active.deviceId, pos)
-                }
-
-                override fun onCustomAction(action: String?, extras: Bundle?) {
-                    acquireActionWakeLock()
-                    when (action) {
-                        CUSTOM_VOLUME_DOWN -> ZyncAndroidBridge.emitAction("volumeDown", active.deviceId)
-                        CUSTOM_VOLUME_UP -> ZyncAndroidBridge.emitAction("volumeUp", active.deviceId)
-                        CUSTOM_DEVICE_PREV -> ZyncAndroidBridge.emitAction("devicePrev")
-                        CUSTOM_DEVICE_NEXT -> ZyncAndroidBridge.emitAction("deviceNext")
-                        CUSTOM_DISMISS_REVOKE -> handleDismissAndRevoke(active.deviceId)
-                    }
-                }
-            },
-            handler,
-        )
-
-        updateSessionMetadata(session, active)
-        updateSessionPlaybackState(session, active, includeDeviceSwitchCustomActions = showArrows)
-
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_zync_notification)
             .setContentTitle(active.title)
             .setContentText(active.artistWithVolume())
             .setSubText(active.deviceName)
-            .setLargeIcon(active.resolveArtworkBitmap())
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(createOpenAppPendingIntent())
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(collapsedViews)
+            .setCustomBigContentView(expandedViews)
+            .build()
 
-        val dismissIntent = createActionPendingIntent(309, "dismissAndRevoke", null)
-        builder.addAction(
-            R.drawable.ic_volume_down,
-            "Volume down",
-            createActionPendingIntent(306, "volumeDown", active.deviceId),
-        )
-        builder.addAction(
-            R.drawable.ic_media_previous,
-            "Previous",
-            createActionPendingIntent(302, "previous", active.deviceId),
-        )
-        builder.addAction(
-            if (active.isPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play,
-            if (active.isPlaying) "Pause" else "Play",
-            createActionPendingIntent(303, "togglePlayPause", active.deviceId),
-        )
-        builder.addAction(
-            R.drawable.ic_media_next,
-            "Next",
-            createActionPendingIntent(304, "next", active.deviceId),
-        )
-        builder.addAction(
-            R.drawable.ic_volume_up,
-            "Volume up",
-            createActionPendingIntent(307, "volumeUp", active.deviceId),
-        )
-        if (showArrows) {
-            builder.addAction(
-                R.drawable.ic_chevron_left,
-                "Prev device",
-                createActionPendingIntent(301, "devicePrev", null),
-            )
-            builder.addAction(
-                R.drawable.ic_chevron_right,
-                "Next device",
-                createActionPendingIntent(305, "deviceNext", null),
-            )
-        }
-        val compactIndices = intArrayOf(1, 2, 3)
-
-        val mediaStyle = MediaStyle()
-            .setMediaSession(session.sessionToken)
-            .setShowActionsInCompactView(*compactIndices)
-            .setShowCancelButton(true)
-            .setCancelButtonIntent(dismissIntent)
-
-        builder.setStyle(mediaStyle)
-        startForegroundWithMediaType(NOTIFICATION_ID_BASE, builder.build())
+        startForegroundWithMediaType(NOTIFICATION_ID_BASE, notification)
     }
 
     private fun renderVariantC(devices: List<RemoteDevicePayload>) {
@@ -341,11 +304,7 @@ class ZyncRemoteService : Service() {
             )
 
             updateSessionMetadata(session, device)
-            updateSessionPlaybackState(
-                session,
-                device,
-                includeDeviceSwitchCustomActions = false,
-            )
+            updateSessionPlaybackState(session, device)
 
             val requestBase = 400 + index * 10
             val dismissIntent = createActionPendingIntent(
@@ -429,7 +388,6 @@ class ZyncRemoteService : Service() {
     private fun updateSessionPlaybackState(
         session: MediaSessionCompat,
         device: RemoteDevicePayload,
-        includeDeviceSwitchCustomActions: Boolean,
     ) {
         val stateCode = when (device.status) {
             "playing" -> PlaybackStateCompat.STATE_PLAYING
@@ -463,22 +421,6 @@ class ZyncRemoteService : Service() {
                 R.drawable.ic_volume_up,
             ).build(),
         )
-        if (includeDeviceSwitchCustomActions) {
-            builder.addCustomAction(
-                PlaybackStateCompat.CustomAction.Builder(
-                    CUSTOM_DEVICE_PREV,
-                    "Previous device",
-                    R.drawable.ic_chevron_left,
-                ).build(),
-            )
-            builder.addCustomAction(
-                PlaybackStateCompat.CustomAction.Builder(
-                    CUSTOM_DEVICE_NEXT,
-                    "Next device",
-                    R.drawable.ic_chevron_right,
-                ).build(),
-            )
-        }
         builder.addCustomAction(
             PlaybackStateCompat.CustomAction.Builder(
                 CUSTOM_DISMISS_REVOKE,

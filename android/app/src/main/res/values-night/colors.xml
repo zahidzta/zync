@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="zync_notif_text_primary">#FFE6E1E5</color>
+    <color name="zync_notif_text_secondary">#FFCAC4D0</color>
+    <color name="zync_notif_icon_tint">#FFE6E1E5</color>
+    <color name="zync_notif_accent">#FF7AD0FF</color>
+</resources>
