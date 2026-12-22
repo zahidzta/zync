@@ -158,6 +158,7 @@ class ZyncMeshNode {
   final Set<_MeshConnection> _allConnections = <_MeshConnection>{};
   final Map<String, _PeerRuntime> _peerRuntimes = <String, _PeerRuntime>{};
   final Set<String> _revokedPeerIds = <String>{};
+  final Set<String> _leftPeerIds = <String>{};
   final Map<String, _PendingIntroduction> _pendingIntroductions =
       <String, _PendingIntroduction>{};
   final Set<String> _inFlightIntroPairs = <String>{};
@@ -719,6 +720,7 @@ class ZyncMeshNode {
         pairedAtUtc: DateTime.now().toUtc(),
       );
 
+      _leftPeerIds.remove(peerId);
       if (_revokedPeerIds.remove(peerId)) {
         await storage.saveRevokedPeerIds(_revokedPeerIds);
       }
@@ -820,6 +822,7 @@ class ZyncMeshNode {
 
   /// Revokes [peerId], sends [RevokedMessage], closes socket (`4001`), and removes it.
   Future<void> revokePeer(String peerId) async {
+    _leftPeerIds.remove(peerId);
     _revokedPeerIds.add(peerId);
     final runtime = _peerRuntimes.remove(peerId);
     if (runtime != null) {
@@ -885,6 +888,9 @@ class ZyncMeshNode {
     _peerRuntimes.clear();
 
     for (final runtime in runtimes) {
+      if (runtime.status != PeerConnectionStatus.revoked) {
+        _leftPeerIds.add(runtime.record.deviceId);
+      }
       runtime.reconnectTimer?.cancel();
       runtime.reconnectTimer = null;
       final conn = runtime.activeConnection;
@@ -908,6 +914,25 @@ class ZyncMeshNode {
           graceful: true,
         );
       }
+    }
+
+    for (final conn in List<_MeshConnection>.from(_allConnections)) {
+      if (conn.authenticated) {
+        _sendMessage(
+          conn,
+          PeerLeftMessage(
+            deviceId: localIdentity.deviceId,
+            reason: 'Peer left the network.',
+          ),
+        );
+      }
+      conn.peerId = null;
+      await _disposeConnection(
+        conn,
+        closeCode: wsCloseCodeLeft,
+        reason: 'Left network',
+        graceful: true,
+      );
     }
 
     await _persistAllPeers();
@@ -1185,6 +1210,7 @@ class ZyncMeshNode {
         pairedAtUtc: DateTime.now().toUtc(),
       );
 
+      _leftPeerIds.remove(record.deviceId);
       if (_revokedPeerIds.remove(record.deviceId)) {
         await storage.saveRevokedPeerIds(_revokedPeerIds);
       }
@@ -1230,6 +1256,20 @@ class ZyncMeshNode {
   }) async {
     try {
       final runtime = _peerRuntimes[auth.deviceId];
+      if (runtime == null && _leftPeerIds.contains(auth.deviceId)) {
+        _emitLog('Rejected auth from ${auth.deviceName}: peer left network.');
+        _sendMessage(
+          conn,
+          const AuthResponseMessage(accepted: false, reason: 'left_network'),
+        );
+        await _disposeConnection(
+          conn,
+          closeCode: wsCloseCodeLeft,
+          reason: 'Left network',
+          graceful: true,
+        );
+        return;
+      }
       if (runtime == null ||
           !constantTimeEquals(auth.authToken, runtime.record.sharedSecret)) {
         _emitLog('Rejected unauthorized auth from ${auth.deviceName}.');
@@ -1452,6 +1492,7 @@ class ZyncMeshNode {
       pairedAtUtc: DateTime.now().toUtc(),
     );
 
+    _leftPeerIds.remove(record.deviceId);
     await _upsertPeerRecord(record);
     _sendMessage(
       conn,
@@ -1699,7 +1740,26 @@ class ZyncMeshNode {
       final response = await authCompleter.future.timeout(connectTimeout);
       conn.pendingAuthResponse = null;
 
+      if (!identical(_peerRuntimes[peerId], runtime)) {
+        await _disposeConnection(conn);
+        completer.complete(false);
+        return false;
+      }
+
       if (!response.accepted) {
+        if (response.reason == 'left_network') {
+          _peerRuntimes.remove(peerId);
+          runtime.reconnectTimer?.cancel();
+          runtime.reconnectTimer = null;
+          runtime.activeConnection = null;
+          runtime.media = null;
+          await _disposeConnection(conn);
+          await _persistAllPeers();
+          _emitPeers();
+          _emitLog('Peer ${runtime.record.deviceName} left the network.');
+          completer.complete(false);
+          return false;
+        }
         runtime.status = PeerConnectionStatus.revoked;
         runtime.media = null;
         runtime.reconnectTimer?.cancel();
