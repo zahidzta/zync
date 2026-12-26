@@ -201,18 +201,18 @@ Zync automatically detects any media player exposing `org.mpris.MediaPlayer2.*` 
 
 ### Triggering a GitHub Release
 
-1. Bump `version:` in `pubspec.yaml` (for example `0.1.0+1`).
+1. Bump `version:` in `pubspec.yaml` (for example `1.0.0+1`).
 2. Commit and push to `main`:
    ```bash
    git push origin main
    ```
 3. Create and push a matching `v*` tag:
    ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag -a v1.0.0 -m "Release v1.0.0"
+   git push origin v1.0.0
    ```
-4. GitHub Actions ([`release.yml`](../.github/workflows/release.yml)) automatically runs format/analyze/test, builds Android APKs, Windows ZIP, Linux `.deb` and `.AppImage`, generates `SHA256SUMS.txt`, and creates a **draft** GitHub Release.
-5. Open the [Releases page](https://github.com/zahidzta/zync/releases), download and test the artifacts, edit the release notes if needed, and click **Publish release** when ready to make it public.
+4. GitHub Actions ([`release.yml`](../.github/workflows/release.yml)) automatically runs format/analyze/test, builds Android APKs, the Windows portable `.zip` (single top-level folder, no nested ZIP), Linux `.deb` and `.AppImage`, generates `SHA256SUMS.txt`, and publishes the GitHub Release directly.
+5. Open the [Releases page](https://github.com/zahidzta/zync/releases) to verify all uploaded artifacts and release notes.
 
 ### Optional Android Release Signing
 

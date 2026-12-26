@@ -8,412 +8,482 @@
   <link rel="icon" type="image/png" href="assets/zync.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div class="bg-ambient" aria-hidden="true"></div>
 
-  <!-- Navbar -->
-  <header class="navbar" id="top">
-    <div class="container nav-inner">
-      <a href="#top" class="brand" aria-label="Zync Home">
-        <img src="assets/zync.png" alt="Zync icon" class="brand-icon" width="32" height="32">
-        <span class="brand-name">Zync</span>
-      </a>
-
-      <button class="nav-toggle" id="navToggle" type="button" aria-label="Toggle navigation" aria-expanded="false">
-        <span></span><span></span><span></span>
-      </button>
-
-      <nav class="nav-links" id="navLinks">
-        <a href="#how-it-works" data-i18n="nav.howItWorks">How it works</a>
-        <a href="#how-to-use" data-i18n="nav.howToUse">How to use</a>
-        <a href="#platforms" data-i18n="nav.platforms">Platforms</a>
-        <a href="#install" data-i18n="nav.install">Install</a>
-      </nav>
-
-      <div class="nav-actions">
-        <button id="langToggle" class="btn-lang" type="button" aria-label="Switch language">
-          <span class="lang-option active" data-lang="en">EN</span>
-          <span class="lang-divider">/</span>
-          <span class="lang-option" data-lang="es">ES</span>
-        </button>
-        <a href="https://github.com/zahidzta/zync/releases" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" data-i18n="nav.releases">
-          Releases
+  <div class="page-shell" id="top">
+    <!-- Floating Pill Navbar -->
+    <header class="navbar-wrap">
+      <div class="navbar-pill">
+        <a href="#top" class="brand" aria-label="Zync Home">
+          <img src="assets/zync.png" alt="Zync icon" class="brand-icon" width="26" height="26">
+          <span class="brand-name">ZYNC</span>
         </a>
-      </div>
-    </div>
-  </header>
 
-  <main>
-    <!-- Hero Section -->
-    <section class="hero">
-      <div class="container hero-grid">
-        <div class="hero-copy">
-          <div class="pill-badge">
-            <span class="pulse-dot"></span>
-            <span data-i18n="hero.badge">100% Local LAN &middot; Zero Cloud &middot; Open Source</span>
+        <nav class="nav-links" id="navLinks" aria-label="Primary navigation">
+          <a href="#how-it-works" data-i18n="nav.howItWorks">How it works</a>
+          <a href="#how-to-use" data-i18n="nav.howToUse">How to use</a>
+          <a href="#platforms" data-i18n="nav.platforms">Platforms</a>
+          <a href="#install" data-i18n="nav.install">Install</a>
+        </nav>
+
+        <div class="nav-actions">
+          <button id="langToggle" class="btn-lang" type="button" aria-label="Switch language">
+            <span class="lang-option active" data-lang="en">EN</span>
+            <span class="lang-divider">/</span>
+            <span class="lang-option" data-lang="es">ES</span>
+          </button>
+          <a href="https://github.com/zahidzta/zync/releases" class="pill-cta pill-cta-sm" target="_blank" rel="noopener noreferrer" data-i18n="nav.releases">
+            Releases
+          </a>
+          <button class="nav-toggle" id="navToggle" type="button" aria-label="Toggle navigation" aria-expanded="false">
+            <span></span><span></span><span></span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="bento-main">
+      <!-- Row 1: Asymmetric 2-Column Hero Bento -->
+      <section class="hero-bento">
+        <div class="bento-card hero-copy-card">
+          <div class="card-blob blob-tr" aria-hidden="true"></div>
+          <div class="eyebrow-row">
+            <span data-i18n="hero.badge">LOCAL-ONLY BIDIRECTIONAL MEDIA REMOTE</span>
           </div>
           <h1>
-            <span data-i18n="hero.titleStart">Control media across your devices,</span>
-            <span class="gradient-text" data-i18n="hero.titleAccent">privately on your LAN.</span>
+            <span data-i18n="hero.titleStart">CONTROL MEDIA,</span>
+            <span data-i18n="hero.titleLine2">PRIVATELY ON</span>
+            <span data-i18n="hero.titleAccent">YOUR LAN.</span>
           </h1>
           <p class="hero-lead" data-i18n="hero.lead">
-            Zync is a lightweight, bidirectional media remote control built with Flutter. Pair your Windows PC, Linux laptop, and Android phone to control Spotify, browsers, VLC, and native players directly over encrypted local WebSockets — no cloud servers, no accounts, no telemetry.
+            Zync is a lightweight, bidirectional media remote control built with Flutter. Pair your Windows PC, Linux laptop, and Android phones to control Spotify, browsers, VLC, and native players directly over encrypted local WebSockets — no cloud servers, no accounts, no telemetry.
           </p>
-
           <div class="hero-ctas">
-            <a href="#install" class="btn btn-primary btn-lg" data-i18n="hero.ctaInstall">Download Zync</a>
-            <a href="#how-it-works" class="btn btn-secondary btn-lg" data-i18n="hero.ctaDemo">See How It Works</a>
-            <a href="https://github.com/zahidzta/zync" class="btn btn-ghost btn-lg" target="_blank" rel="noopener noreferrer">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <a href="#install" class="pill-btn pill-light" data-i18n="hero.ctaInstall">&rarr; DOWNLOAD ZYNC</a>
+            <a href="#how-it-works" class="pill-btn pill-outline" data-i18n="hero.ctaDemo">SEE HOW IT WORKS</a>
+            <a href="https://github.com/zahidzta/zync" class="pill-btn pill-outline pill-icon-btn" target="_blank" rel="noopener noreferrer" aria-label="GitHub repository">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.04c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.66-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.17 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.24 2.87.12 3.17.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.48 5.92.43.37.82 1.1.82 2.22v3.29c0 .32.22.7.82.58A12 12 0 0 0 12 .5z"/>
               </svg>
-              <span>GitHub</span>
+              <span>GITHUB</span>
             </a>
-          </div>
-
-          <div class="trust-badges">
-            <span class="badge">Full-Mesh <code>wss://</code></span>
-            <span class="badge">TCP <code>47832</code></span>
-            <span class="badge">SHA-256 TLS Pinning</span>
-            <span class="badge">mDNS <code>_zync._tcp</code></span>
           </div>
         </div>
 
-        <div class="hero-visual">
+        <div class="bento-card hero-visual-card">
+          <div class="hero-grid-lines" aria-hidden="true"></div>
           <div class="emblem-stage">
             <div class="emblem-ring ring-outer" aria-hidden="true"></div>
             <div class="emblem-ring ring-inner" aria-hidden="true"></div>
             <div class="emblem-glow" aria-hidden="true"></div>
             <img src="assets/zync.png" alt="Zync logo connecting desktop, laptop, tablet, and phone" class="hero-icon">
           </div>
+          <div class="visual-caption-pill">
+            <span class="status-dot"></span>
+            <span>Full-Mesh <code>wss://</code> &middot; Port <code>47832</code> &middot; SHA-256 Pinned</span>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- Interactive Animated Full-Mesh Diagram -->
-    <section class="section" id="how-it-works">
-      <div class="container">
-        <div class="section-header">
-          <span class="eyebrow" data-i18n="diagram.eyebrow">INTERACTIVE ARCHITECTURE</span>
-          <h2 data-i18n="diagram.title">How Zync Works</h2>
-          <p data-i18n="diagram.subtitle">
-            Every device runs its own encrypted WebSocket server and connects directly to all paired peers in a full mesh. Click the controls below to watch commands and state updates travel across your local network.
+      <!-- Row 2: 3-Column Metrics Bento Strip -->
+      <section class="metrics-row" aria-label="Key highlights">
+        <div class="bento-card metric-card metric-tinted">
+          <div class="card-blob blob-metric" aria-hidden="true"></div>
+          <div class="eyebrow-row"><span data-i18n="metrics.1.label">FULL-MESH PROTOCOL</span></div>
+          <div class="metric-value">47832</div>
+          <p class="metric-sub" data-i18n="metrics.1.sub">Direct wss:// TCP links, zero cloud relays</p>
+        </div>
+
+        <div class="bento-card metric-card metric-tinted">
+          <div class="card-blob blob-metric-2" aria-hidden="true"></div>
+          <div class="eyebrow-row"><span data-i18n="metrics.2.label">ZERO TELEMETRY</span></div>
+          <div class="metric-value">100%</div>
+          <p class="metric-sub" data-i18n="metrics.2.sub">Local Wi-Fi / LAN with SHA-256 TLS pinning</p>
+        </div>
+
+        <div class="bento-card metric-card metric-dark">
+          <div class="eyebrow-row"><span data-i18n="metrics.3.label">AVAILABILITY</span></div>
+          <div class="metric-value metric-accent">3 OS</div>
+          <p class="metric-sub" data-i18n="metrics.3.sub">Windows 10/11, Linux x64, Android 7+</p>
+          <div class="metric-status">
+            <span class="status-dot"></span>
+            <span data-i18n="metrics.3.status">Open source &amp; free</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Row 3: Full-Width Non-Interactive 4-Device Mesh Animation -->
+      <section class="bento-card arch-bento" id="how-it-works">
+        <div class="arch-header">
+          <div>
+            <div class="eyebrow-row"><span data-i18n="diagram.eyebrow">AUTOMATIC MESH ANIMATION</span></div>
+            <h2 class="bento-heading" data-i18n="diagram.title">HOW ZYNC WORKS</h2>
+          </div>
+          <p class="arch-subtitle" data-i18n="diagram.subtitle">
+            Every device runs its own encrypted WebSocket server and connects directly to all paired peers. Watch how a user taps the arrows to select a device, presses playback controls, and sends instructions across the dotted mesh lines.
           </p>
         </div>
 
-        <div class="mesh-panel">
-          <div class="mesh-toolbar">
-            <div class="selector-group">
-              <label for="controllerSelect" data-i18n="diagram.controllerLabel">Controller</label>
-              <select id="controllerSelect" class="select-input">
-                <option value="android">Android Phone</option>
-                <option value="windows">Windows PC</option>
-                <option value="linux">Linux Laptop</option>
-              </select>
-            </div>
-            <div class="arrow-sep" aria-hidden="true">&rarr;</div>
-            <div class="selector-group">
-              <label for="targetSelect" data-i18n="diagram.targetLabel">Target</label>
-              <select id="targetSelect" class="select-input">
-                <option value="windows">Windows PC</option>
-                <option value="linux">Linux Laptop</option>
-                <option value="android">Android Phone</option>
-              </select>
-            </div>
+        <div class="narration-bar" aria-live="polite">
+          <span class="status-dot"></span>
+          <span id="narrationText">Starting full-mesh animation across 4 paired devices...</span>
+        </div>
 
-            <div class="toolbar-spacer"></div>
-
-            <button type="button" id="autoDemoBtn" class="btn btn-chip active">
-              <span class="dot-live"></span>
-              <span data-i18n="diagram.autoDemoOn">Auto-Demo: ON</span>
-            </button>
-          </div>
-
-          <div class="mesh-stage" id="meshStage">
-            <!-- SVG Full-Mesh Triangle + Animated Packets -->
-            <svg class="mesh-svg" id="meshSvg" viewBox="0 0 900 440" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-              <defs>
-                <filter id="glowViolet" x="-50%" y="-50%" width="200%" height="200%">
-                  <feGaussianBlur stdDeviation="4" result="blur"/>
-                  <feMerge>
-                    <feMergeNode in="blur"/>
-                    <feMergeNode in="SourceGraphic"/>
-                  </feMerge>
-                </filter>
-                <filter id="glowCyan" x="-50%" y="-50%" width="200%" height="200%">
-                  <feGaussianBlur stdDeviation="4" result="blur"/>
-                  <feMerge>
-                    <feMergeNode in="blur"/>
-                    <feMergeNode in="SourceGraphic"/>
-                  </feMerge>
-                </filter>
-              </defs>
-
-              <!-- Static Mesh Links -->
-              <path id="link-windows-linux" class="mesh-link" d="M 210 130 L 690 130" />
-              <path id="link-windows-android" class="mesh-link" d="M 210 130 L 450 355" />
-              <path id="link-linux-android" class="mesh-link" d="M 690 130 L 450 355" />
-
-              <!-- Link Labels -->
-              <g class="link-label" transform="translate(450, 114)">
-                <rect x="-58" y="-12" width="116" height="22" rx="11" />
-                <text text-anchor="middle" y="3">wss:// :47832</text>
-              </g>
-              <g class="link-label" transform="translate(302, 256) rotate(43)">
-                <rect x="-52" y="-11" width="104" height="20" rx="10" />
-                <text text-anchor="middle" y="3">TLS pinned</text>
-              </g>
-              <g class="link-label" transform="translate(598, 256) rotate(-43)">
-                <rect x="-52" y="-11" width="104" height="20" rx="10" />
-                <text text-anchor="middle" y="3">TLS pinned</text>
-              </g>
-
-              <!-- Dynamic Packet Layer -->
-              <g id="packetLayer"></g>
-            </svg>
-
-            <!-- Central Zero-Cloud LAN Badge -->
-            <div class="lan-center-badge">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
-                <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
-                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
-                <line x1="12" y1="20" x2="12.01" y2="20"/>
-              </svg>
-              <span data-i18n="diagram.lanBadge">Local Wi-Fi / LAN</span>
-              <small data-i18n="diagram.lanSub">Zero Cloud &middot; SHA-256 Pinned</small>
-            </div>
-
-            <!-- Device Node: Windows PC -->
-            <article class="node-card node-windows" id="node-windows" data-device="windows">
-              <div class="node-head">
-                <span class="node-icon" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M3 5.5 10.5 4.4v7.1H3V5.5zm8.6-1.2L21 3v8.5h-9.4V4.3zM3 12.5h7.5v7.1L3 18.5v-6zm8.6 0H21V21l-9.4-1.3v-7.2z"/>
-                  </svg>
-                </span>
-                <div>
-                  <h3>Windows PC</h3>
-                  <span class="node-bridge">GSMTC Bridge &middot; 192.168.1.12</span>
-                </div>
-                <span class="role-pill" id="role-windows"></span>
-              </div>
-              <div class="node-media">
-                <div class="node-art" id="art-windows">♪</div>
-                <div class="node-meta">
-                  <div class="node-track" id="track-windows">Midnight City</div>
-                  <div class="node-artist" id="artist-windows">Spotify Desktop</div>
-                </div>
-                <span class="state-chip playing" id="status-windows">PLAYING</span>
-              </div>
-              <div class="node-progress">
-                <div class="node-progress-fill" id="bar-windows"></div>
-              </div>
-            </article>
-
-            <!-- Device Node: Linux Laptop -->
-            <article class="node-card node-linux" id="node-linux" data-device="linux">
-              <div class="node-head">
-                <span class="node-icon" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="3" y="4" width="18" height="12" rx="2"/>
-                    <path d="M2 20h20"/>
-                  </svg>
-                </span>
-                <div>
-                  <h3>Linux Laptop</h3>
-                  <span class="node-bridge">MPRIS2 / D-Bus &middot; 192.168.1.24</span>
-                </div>
-                <span class="role-pill" id="role-linux"></span>
-              </div>
-              <div class="node-media">
-                <div class="node-art" id="art-linux">♫</div>
-                <div class="node-meta">
-                  <div class="node-track" id="track-linux">Synthwave Study</div>
-                  <div class="node-artist" id="artist-linux">Firefox Browser</div>
-                </div>
-                <span class="state-chip paused" id="status-linux">PAUSED</span>
-              </div>
-              <div class="node-progress">
-                <div class="node-progress-fill" id="bar-linux"></div>
-              </div>
-            </article>
-
-            <!-- Device Node: Android Phone -->
-            <article class="node-card node-android" id="node-android" data-device="android">
-              <div class="node-head">
-                <span class="node-icon" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="6" y="2" width="12" height="20" rx="3"/>
-                    <line x1="12" y1="18" x2="12.01" y2="18"/>
-                  </svg>
-                </span>
-                <div>
-                  <h3>Android Phone</h3>
-                  <span class="node-bridge">MediaSession &middot; 192.168.1.38</span>
-                </div>
-                <span class="role-pill" id="role-android"></span>
-              </div>
-              <div class="node-media">
-                <div class="node-art" id="art-android">▶</div>
-                <div class="node-meta">
-                  <div class="node-track" id="track-android">Deep Focus Mix</div>
-                  <div class="node-artist" id="artist-android">VLC / Media App</div>
-                </div>
-                <span class="state-chip paused" id="status-android">PAUSED</span>
-              </div>
-              <div class="node-progress">
-                <div class="node-progress-fill" id="bar-android"></div>
-              </div>
-            </article>
-          </div>
-
-          <!-- Interactive Transport Controls -->
-          <div class="mesh-controls">
-            <div class="transport-group">
-              <button type="button" class="ctrl-btn" id="btnPrev" aria-label="Previous track" title="Previous">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
-              </button>
-              <button type="button" class="ctrl-btn ctrl-play" id="btnPlayPause" aria-label="Play or pause" title="Play / Pause">
-                <svg id="playPauseIcon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
-              </button>
-              <button type="button" class="ctrl-btn" id="btnNext" aria-label="Next track" title="Next">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
-              </button>
-            </div>
-
-            <div class="seek-group">
-              <span class="time-label" id="timeCurrent">0:42</span>
-              <input type="range" id="seekSlider" class="seek-slider" min="0" max="240" value="42" aria-label="Seek position">
-              <span class="time-label" id="timeTotal">4:00</span>
-            </div>
-
-            <div class="packet-legend">
-              <span><i class="legend-dot dot-cmd"></i><span data-i18n="diagram.legendCmd">command</span></span>
-              <span><i class="legend-dot dot-state"></i><span data-i18n="diagram.legendState">state broadcast</span></span>
-            </div>
-          </div>
-
-          <!-- Live Wire Protocol Inspector -->
-          <div class="wire-inspector">
-            <div class="wire-head">
-              <span class="wire-label" data-i18n="diagram.inspectorLabel">Live Wire Protocol v1 Inspector</span>
-              <span class="wire-route" id="wireRoute">Android Phone &rarr; Windows PC (wss:// :47832)</span>
-            </div>
-            <pre class="wire-json"><code id="wireJson">{"v":1,"type":"state","deviceId":"win-a1b2","deviceName":"Windows PC","media":{"title":"Midnight City","status":"playing","positionMs":42000,"durationMs":240000}}</code></pre>
+        <div class="mesh-viewport-bar">
+          <span class="mesh-pan-hint" data-i18n="diagram.panHint">Scroll or zoom to inspect the full mesh</span>
+          <div class="mesh-zoom-controls" aria-label="Diagram zoom controls">
+            <button type="button" id="zoomOutBtn" class="zoom-btn" aria-label="Zoom out">-</button>
+            <span id="zoomLevel" class="zoom-level">100%</span>
+            <button type="button" id="zoomInBtn" class="zoom-btn" aria-label="Zoom in">+</button>
+            <button type="button" id="zoomFitBtn" class="zoom-btn zoom-fit" data-i18n="diagram.zoomFit">Fit</button>
           </div>
         </div>
 
-        <!-- 4 Lifecycle Cards -->
+        <!-- Non-Interactive 4-Device Stage (fixed 2x2 layout, scrollable & zoomable) -->
+        <div class="mesh-viewport" id="meshViewport" tabindex="0" aria-label="Zoomable and scrollable Zync full-mesh diagram">
+          <div class="mesh-zoom-sizer" id="meshZoomSizer">
+            <div class="mesh-stage" id="meshStage" aria-hidden="true">
+          <svg class="mesh-svg" id="meshSvg">
+            <defs>
+              <filter id="glowCmd" x="-60%" y="-60%" width="220%" height="220%">
+                <feGaussianBlur stdDeviation="3" result="blur"/>
+                <feMerge>
+                  <feMergeNode in="blur"/>
+                  <feMergeNode in="SourceGraphic"/>
+                </feMerge>
+              </filter>
+              <filter id="glowState" x="-60%" y="-60%" width="220%" height="220%">
+                <feGaussianBlur stdDeviation="2.5" result="blur"/>
+                <feMerge>
+                  <feMergeNode in="blur"/>
+                  <feMergeNode in="SourceGraphic"/>
+                </feMerge>
+              </filter>
+            </defs>
+            <g id="linksLayer"></g>
+            <g id="packetLayer"></g>
+          </svg>
+
+          <!-- Translucent center LAN hub badge -->
+          <div class="lan-center-badge">
+            <span data-i18n="diagram.lanBadge">Local Wi-Fi / LAN</span>
+            <small>wss:// :47832 &middot; K4 Mesh</small>
+          </div>
+
+          <!-- Top-Left: Windows PC (Computer Silhouette) -->
+          <div class="device-slot slot-windows" id="slot-windows">
+            <div class="device-frame frame-desktop" id="dev-windows">
+              <div class="device-screen">
+                <div class="screen-os-bar">
+                  <span class="os-dots"><i></i><i></i><i></i></span>
+                  <span class="os-name">Windows PC &middot; GSMTC</span>
+                  <span class="os-ip">.12</span>
+                </div>
+                <div class="screen-body">
+                  <!-- Local Player -->
+                  <div class="local-player">
+                    <div class="lp-top">
+                      <span class="lp-app">Spotify</span>
+                      <span class="lp-state playing" id="lp-state-windows">PLAYING</span>
+                    </div>
+                    <div class="lp-title" id="lp-title-windows">El Color de Tus Ojos</div>
+                    <div class="lp-artist" id="lp-artist-windows">Banda MS</div>
+                    <div class="mini-progress">
+                      <div class="mini-progress-fill" id="lp-bar-windows"></div>
+                    </div>
+                    <div class="lp-times"><span id="lp-cur-windows">0:48</span><span id="lp-dur-windows">3:21</span></div>
+                  </div>
+                  <!-- Embedded Zync App -->
+                  <div class="zync-mini">
+                    <div class="zm-head">
+                      <img src="assets/zync.png" alt="" width="12" height="12">
+                      <span>Zync</span>
+                      <i class="zm-tls"></i>
+                    </div>
+                    <div class="zm-selector">
+                      <span class="zm-btn" data-dev="windows" data-btn="selPrev">&lt;</span>
+                      <span class="zm-target" id="zm-target-windows">Linux Laptop</span>
+                      <span class="zm-btn" data-dev="windows" data-btn="selNext">&gt;</span>
+                    </div>
+                    <div class="zm-track" id="zm-track-windows">Necesito Decirte</div>
+                    <div class="zm-artist" id="zm-artist-windows">Conjunto Primavera</div>
+                    <div class="zm-bar"><div class="zm-bar-fill" id="zm-bar-windows"></div></div>
+                    <div class="zm-controls">
+                      <span class="zm-ctrl" data-dev="windows" data-btn="prev"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></span>
+                      <span class="zm-ctrl zm-play" data-dev="windows" data-btn="playPause" id="zm-pp-windows"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg></span>
+                      <span class="zm-ctrl" data-dev="windows" data-btn="next"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="desktop-chin"></div>
+            </div>
+            <div class="desktop-neck"></div>
+            <div class="desktop-stand"></div>
+          </div>
+
+          <!-- Top-Right: Linux Laptop (Computer Silhouette) -->
+          <div class="device-slot slot-linux" id="slot-linux">
+            <div class="device-frame frame-laptop" id="dev-linux">
+              <div class="laptop-cam"></div>
+              <div class="device-screen">
+                <div class="screen-os-bar">
+                  <span class="os-dots"><i></i><i></i><i></i></span>
+                  <span class="os-name">Linux Laptop &middot; MPRIS2</span>
+                  <span class="os-ip">.24</span>
+                </div>
+                <div class="screen-body">
+                  <div class="local-player">
+                    <div class="lp-top">
+                      <span class="lp-app">VLC / Firefox</span>
+                      <span class="lp-state playing" id="lp-state-linux">PLAYING</span>
+                    </div>
+                    <div class="lp-title" id="lp-title-linux">Necesito Decirte</div>
+                    <div class="lp-artist" id="lp-artist-linux">Conjunto Primavera</div>
+                    <div class="mini-progress">
+                      <div class="mini-progress-fill" id="lp-bar-linux"></div>
+                    </div>
+                    <div class="lp-times"><span id="lp-cur-linux">1:12</span><span id="lp-dur-linux">3:44</span></div>
+                  </div>
+                  <div class="zync-mini">
+                    <div class="zm-head">
+                      <img src="assets/zync.png" alt="" width="12" height="12">
+                      <span>Zync</span>
+                      <i class="zm-tls"></i>
+                    </div>
+                    <div class="zm-selector">
+                      <span class="zm-btn" data-dev="linux" data-btn="selPrev">&lt;</span>
+                      <span class="zm-target" id="zm-target-linux">Android 2</span>
+                      <span class="zm-btn" data-dev="linux" data-btn="selNext">&gt;</span>
+                    </div>
+                    <div class="zm-track" id="zm-track-linux">Actos de un Tonto</div>
+                    <div class="zm-artist" id="zm-artist-linux">Conjunto Primavera</div>
+                    <div class="zm-bar"><div class="zm-bar-fill" id="zm-bar-linux"></div></div>
+                    <div class="zm-controls">
+                      <span class="zm-ctrl" data-dev="linux" data-btn="prev"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></span>
+                      <span class="zm-ctrl zm-play" data-dev="linux" data-btn="playPause" id="zm-pp-linux"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg></span>
+                      <span class="zm-ctrl" data-dev="linux" data-btn="next"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="laptop-base">
+              <div class="laptop-notch"></div>
+            </div>
+          </div>
+
+          <!-- Bottom-Left: Android Phone 1 (Smartphone Silhouette) -->
+          <div class="device-slot slot-android1" id="slot-android1">
+            <div class="device-frame frame-phone" id="dev-android1">
+              <div class="phone-btn-side phone-vol"></div>
+              <div class="phone-btn-side phone-pwr"></div>
+              <div class="phone-notch"></div>
+              <div class="device-screen phone-screen">
+                <div class="screen-os-bar phone-os-bar">
+                  <span class="os-name">Android 1 &middot; MediaSession</span>
+                  <span class="os-ip">.38</span>
+                </div>
+                <div class="local-player phone-lp">
+                  <div class="lp-top">
+                    <span class="lp-app">Spotify</span>
+                    <span class="lp-state playing" id="lp-state-android1">PLAYING</span>
+                  </div>
+                  <div class="lp-title" id="lp-title-android1">Hermosa Experiencia</div>
+                  <div class="lp-artist" id="lp-artist-android1">Banda MS</div>
+                  <div class="mini-progress">
+                    <div class="mini-progress-fill" id="lp-bar-android1"></div>
+                  </div>
+                  <div class="lp-times"><span id="lp-cur-android1">0:35</span><span id="lp-dur-android1">3:29</span></div>
+                </div>
+                <div class="zync-mini phone-zm">
+                  <div class="zm-head">
+                    <img src="assets/zync.png" alt="" width="11" height="11">
+                    <span>Zync</span>
+                    <i class="zm-tls"></i>
+                  </div>
+                  <div class="zm-selector">
+                    <span class="zm-btn" data-dev="android1" data-btn="selPrev">&lt;</span>
+                    <span class="zm-target" id="zm-target-android1">Android 2</span>
+                    <span class="zm-btn" data-dev="android1" data-btn="selNext">&gt;</span>
+                  </div>
+                  <div class="zm-track" id="zm-track-android1">Actos de un Tonto</div>
+                  <div class="zm-artist" id="zm-artist-android1">Conjunto Primavera</div>
+                  <div class="zm-bar"><div class="zm-bar-fill" id="zm-bar-android1"></div></div>
+                  <div class="zm-controls">
+                    <span class="zm-ctrl" data-dev="android1" data-btn="prev"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></span>
+                    <span class="zm-ctrl zm-play" data-dev="android1" data-btn="playPause" id="zm-pp-android1"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg></span>
+                    <span class="zm-ctrl" data-dev="android1" data-btn="next"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></span>
+                  </div>
+                </div>
+                <div class="phone-home-bar"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom-Right: Android Phone 2 (Smartphone Silhouette) -->
+          <div class="device-slot slot-android2" id="slot-android2">
+            <div class="device-frame frame-phone" id="dev-android2">
+              <div class="phone-btn-side phone-vol"></div>
+              <div class="phone-btn-side phone-pwr"></div>
+              <div class="phone-notch"></div>
+              <div class="device-screen phone-screen">
+                <div class="screen-os-bar phone-os-bar">
+                  <span class="os-name">Android 2 &middot; MediaSession</span>
+                  <span class="os-ip">.51</span>
+                </div>
+                <div class="local-player phone-lp">
+                  <div class="lp-top">
+                    <span class="lp-app">Music App</span>
+                    <span class="lp-state paused" id="lp-state-android2">PAUSED</span>
+                  </div>
+                  <div class="lp-title" id="lp-title-android2">Actos de un Tonto</div>
+                  <div class="lp-artist" id="lp-artist-android2">Conjunto Primavera</div>
+                  <div class="mini-progress">
+                    <div class="mini-progress-fill" id="lp-bar-android2"></div>
+                  </div>
+                  <div class="lp-times"><span id="lp-cur-android2">1:04</span><span id="lp-dur-android2">3:38</span></div>
+                </div>
+                <div class="zync-mini phone-zm">
+                  <div class="zm-head">
+                    <img src="assets/zync.png" alt="" width="11" height="11">
+                    <span>Zync</span>
+                    <i class="zm-tls"></i>
+                  </div>
+                  <div class="zm-selector">
+                    <span class="zm-btn" data-dev="android2" data-btn="selPrev">&lt;</span>
+                    <span class="zm-target" id="zm-target-android2">Windows PC</span>
+                    <span class="zm-btn" data-dev="android2" data-btn="selNext">&gt;</span>
+                  </div>
+                  <div class="zm-track" id="zm-track-android2">El Color de Tus Ojos</div>
+                  <div class="zm-artist" id="zm-artist-android2">Banda MS</div>
+                  <div class="zm-bar"><div class="zm-bar-fill" id="zm-bar-android2"></div></div>
+                  <div class="zm-controls">
+                    <span class="zm-ctrl" data-dev="android2" data-btn="prev"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></span>
+                    <span class="zm-ctrl zm-play" data-dev="android2" data-btn="playPause" id="zm-pp-android2"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg></span>
+                    <span class="zm-ctrl" data-dev="android2" data-btn="next"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></span>
+                  </div>
+                </div>
+                <div class="phone-home-bar"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Simulated User Tap Cursor -->
+          <div class="sim-cursor" id="simCursor">
+            <span class="sim-cursor-dot"></span>
+            <span class="sim-cursor-ring" id="simCursorRing"></span>
+          </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Passive Live Legend + Wire JSON v1 Strip -->
+        <div class="wire-inspector">
+          <div class="wire-head">
+            <div class="wire-legend">
+              <span><i class="legend-dot dot-cmd"></i><span data-i18n="diagram.legendCmd">command instruction</span></span>
+              <span><i class="legend-dot dot-state"></i><span data-i18n="diagram.legendState">state broadcast</span></span>
+            </div>
+            <span class="wire-route" id="wireRoute">K4 Full-Mesh &middot; wss:// :47832</span>
+          </div>
+          <pre class="wire-json"><code id="wireJson">{"v":1,"type":"state","deviceId":"win-a1b2","deviceName":"Windows PC","media":{"title":"El Color de Tus Ojos","artist":"Banda MS","status":"playing","positionMs":48000}}</code></pre>
+        </div>
+
+        <!-- 4 Technical Lifecycle Pills -->
         <div class="lifecycle-grid">
-          <div class="life-card">
+          <div class="life-tile">
             <span class="life-num">01</span>
             <h3 data-i18n="life.1.title">mDNS Auto-Discovery</h3>
             <p data-i18n="life.1.body">Devices advertise <code>_zync._tcp</code> with their certificate fingerprint prefix on the LAN, or accept manual IP entry.</p>
           </div>
-          <div class="life-card">
+          <div class="life-tile">
             <span class="life-num">02</span>
             <h3 data-i18n="life.2.title">QR / 6-Digit Pairing</h3>
             <p data-i18n="life.2.body">Mandatory pairing via QR code or 3-minute 6-digit code pins each peer's SHA-256 TLS certificate fingerprint locally.</p>
           </div>
-          <div class="life-card">
+          <div class="life-tile">
             <span class="life-num">03</span>
             <h3 data-i18n="life.3.title">Full-Mesh wss:// Sync</h3>
-            <p data-i18n="life.3.body">Direct encrypted WebSockets on TCP <code>47832</code> deduplicate dual connects and broadcast state only on change with client-side progress interpolation.</p>
+            <p data-i18n="life.3.body">Direct encrypted WebSockets on TCP <code>47832</code> deduplicate dual connects and broadcast state only on change.</p>
           </div>
-          <div class="life-card">
+          <div class="life-tile">
             <span class="life-num">04</span>
             <h3 data-i18n="life.4.title">Native OS Bridges</h3>
-            <p data-i18n="life.4.body">GSMTC (Windows), MPRIS2 (Linux), and MediaSession (Android) control external apps while filtering out Zync's own session to stop loops.</p>
+            <p data-i18n="life.4.body">GSMTC (Windows), MPRIS2 (Linux), and MediaSession (Android) filter out Zync's own session to prevent loops.</p>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- Key Features -->
-    <section class="section section-alt">
-      <div class="container">
-        <div class="section-header">
-          <span class="eyebrow" data-i18n="features.eyebrow">WHY ZYNC</span>
-          <h2 data-i18n="features.title">Built for simplicity, speed, and privacy</h2>
+      <!-- Row 4: 2-Column Editorial Split ("How to Use") -->
+      <section class="split-bento" id="how-to-use">
+        <div class="bento-card steps-card">
+          <div class="eyebrow-row"><span data-i18n="usage.eyebrow">QUICK START</span></div>
+          <h2 class="bento-heading-sm" data-i18n="usage.title">HOW TO USE ZYNC</h2>
+          <div class="steps-list">
+            <div class="step-item">
+              <span class="step-num">1</span>
+              <div>
+                <h3 data-i18n="usage.1.title">Join the same LAN / Wi-Fi</h3>
+                <p data-i18n="usage.1.body">Make sure all devices are connected to the same local network with router client/AP isolation disabled.</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <span class="step-num">2</span>
+              <div>
+                <h3 data-i18n="usage.2.title">Show QR or 6-digit code</h3>
+                <p data-i18n="usage.2.body">On any device (PC or Android), click <strong>Add device</strong> and open the <strong>Show my QR / Code</strong> tab.</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <span class="step-num">3</span>
+              <div>
+                <h3 data-i18n="usage.3.title">Scan or enter &amp; trust</h3>
+                <p data-i18n="usage.3.body">Scan the QR from Android, or pick an mDNS-discovered host (or enter IP, port <code>47832</code>, and code) and confirm its SHA-256 fingerprint.</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <span class="step-num">4</span>
+              <div>
+                <h3 data-i18n="usage.4.title">Control from anywhere</h3>
+                <p data-i18n="usage.4.body">Devices reconnect automatically. Control playback from the desktop window/tray, Android app, or lock-screen notification.</p>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div class="features-grid">
-          <div class="feature-card">
-            <div class="feat-icon icon-violet" aria-hidden="true">⇄</div>
-            <h3 data-i18n="features.1.title">True Bidirectional Mesh</h3>
-            <p data-i18n="features.1.body">Control PC from phone, phone from PC, PC from PC, or phone from phone. No central server or host election needed.</p>
+        <div class="bento-card story-card">
+          <div class="card-blob blob-br" aria-hidden="true"></div>
+          <div class="eyebrow-row"><span data-i18n="story.eyebrow">SECURITY &amp; PRIVACY</span></div>
+          <h2 class="bento-heading" data-i18n="story.title">PAIR ONCE. CONTROL EVERYWHERE.</h2>
+          <p class="story-body" data-i18n="story.body">
+            Zync never phones home. Every device generates its own persistent ECDSA P-256 certificate and refuses commands from unpaired peers. Close the desktop window to tuck it into the system tray, or tap <strong>X</strong> on the Android notification to revoke paired devices instantly.
+          </p>
+          <div class="story-chips">
+            <span class="mini-chip" data-i18n="story.chip1">QR &amp; 6-Digit Code</span>
+            <span class="mini-chip" data-i18n="story.chip2">Auto-Reconnect</span>
+            <span class="mini-chip" data-i18n="story.chip3">Instant Revoke</span>
           </div>
-          <div class="feature-card">
-            <div class="feat-icon icon-cyan" aria-hidden="true">♫</div>
-            <h3 data-i18n="features.2.title">Complete Playback & Artwork</h3>
-            <p data-i18n="features.2.body">Play, pause, next, previous, and draggable seek bar with live interpolation, title, artist, album art, and player capabilities.</p>
-          </div>
-          <div class="feature-card">
-            <div class="feat-icon icon-emerald" aria-hidden="true">🛡</div>
-            <h3 data-i18n="features.3.title">Pinned TLS & Instant Revoke</h3>
-            <p data-i18n="features.3.body">Self-signed ECDSA P-256 certificates verified by SHA-256 fingerprint. Unpaired commands are rejected; revoke any peer in one tap.</p>
-          </div>
-          <div class="feature-card">
-            <div class="feat-icon icon-amber" aria-hidden="true">▣</div>
-            <h3 data-i18n="features.4.title">Native Tray & Lock-Screen UI</h3>
-            <p data-i18n="features.4.body">Compact 390&times;250 desktop window (Carousel or List) with system tray, plus Android lock-screen MediaStyle notifications (Variant B &amp; C).</p>
-          </div>
+          <a href="#install" class="pill-btn pill-light" data-i18n="story.cta">INSTALL GUIDE &rarr;</a>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- How to Use -->
-    <section class="section" id="how-to-use">
-      <div class="container">
-        <div class="section-header">
-          <span class="eyebrow" data-i18n="usage.eyebrow">QUICK START</span>
-          <h2 data-i18n="usage.title">How to Use Zync</h2>
-          <p data-i18n="usage.subtitle">Pair your devices in under a minute — no accounts, emails, or router port-forwarding required.</p>
-        </div>
-
-        <div class="steps-grid">
-          <div class="step-card">
-            <div class="step-num">1</div>
-            <h3 data-i18n="usage.1.title">Join the same LAN / Wi-Fi</h3>
-            <p data-i18n="usage.1.body">Make sure all devices are connected to the same local network with router client/AP isolation disabled.</p>
-          </div>
-          <div class="step-card">
-            <div class="step-num">2</div>
-            <h3 data-i18n="usage.2.title">Show QR or 6-digit code</h3>
-            <p data-i18n="usage.2.body">On any device (PC or Android), click <strong>Add device</strong> and open the <strong>Show my QR / Code</strong> tab.</p>
-          </div>
-          <div class="step-card">
-            <div class="step-num">3</div>
-            <h3 data-i18n="usage.3.title">Scan or enter &amp; trust</h3>
-            <p data-i18n="usage.3.body">Scan the QR from Android, or pick an mDNS-discovered host (or enter IP, port <code>47832</code>, and code) and confirm its SHA-256 fingerprint.</p>
-          </div>
-          <div class="step-card">
-            <div class="step-num">4</div>
-            <h3 data-i18n="usage.4.title">Control from anywhere</h3>
-            <p data-i18n="usage.4.body">Devices reconnect automatically. Control playback from the desktop window/tray, Android app, or lock-screen notification. Tap <strong>X</strong> or <strong>Revoke</strong> to disconnect instantly.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Available Platforms -->
-    <section class="section section-alt" id="platforms">
-      <div class="container">
-        <div class="section-header">
-          <span class="eyebrow" data-i18n="platforms.eyebrow">PLATFORMS</span>
-          <h2 data-i18n="platforms.title">Available Platforms</h2>
-          <p data-i18n="platforms.subtitle">One Flutter codebase paired with native system media APIs on Android, Windows, and Linux.</p>
+      <!-- Row 5: 3-Column Platforms Bento Row -->
+      <section class="platforms-section" id="platforms">
+        <div class="bento-card section-banner">
+          <div class="eyebrow-row"><span data-i18n="platforms.eyebrow">AVAILABLE PLATFORMS</span></div>
+          <h2 class="bento-heading-sm" data-i18n="platforms.title">ONE CODEBASE, THREE NATIVE OS BRIDGES</h2>
         </div>
 
         <div class="platforms-grid">
-          <article class="platform-card">
+          <article class="bento-card platform-card">
             <div class="plat-head">
               <div class="plat-icon" aria-hidden="true">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <rect x="6" y="2" width="12" height="20" rx="3"/>
                   <line x1="12" y1="18" x2="12.01" y2="18"/>
                 </svg>
@@ -433,10 +503,10 @@
             </dl>
           </article>
 
-          <article class="platform-card">
+          <article class="bento-card platform-card">
             <div class="plat-head">
               <div class="plat-icon" aria-hidden="true">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M3 5.5 10.5 4.4v7.1H3V5.5zm8.6-1.2L21 3v8.5h-9.4V4.3zM3 12.5h7.5v7.1L3 18.5v-6zm8.6 0H21V21l-9.4-1.3v-7.2z"/>
                 </svg>
               </div>
@@ -455,10 +525,10 @@
             </dl>
           </article>
 
-          <article class="platform-card">
+          <article class="bento-card platform-card">
             <div class="plat-head">
               <div class="plat-icon" aria-hidden="true">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <rect x="3" y="4" width="18" height="12" rx="2"/>
                   <path d="M2 20h20"/>
                 </svg>
@@ -482,16 +552,115 @@
         <p class="platform-note" data-i18n="platforms.note">
           macOS and iOS are not currently supported.
         </p>
-      </div>
-    </section>
+      </section>
 
-    <!-- Installation Guide -->
-    <section class="section" id="install">
-      <div class="container">
-        <div class="section-header">
-          <span class="eyebrow" data-i18n="install.eyebrow">INSTALLATION</span>
-          <h2 data-i18n="install.title">How to Install Zync</h2>
-          <p data-i18n="install.subtitle">Download the latest release from GitHub Releases and follow the steps for your platform.</p>
+      <!-- Row 6: Full-Width Installation Bento Tile -->
+      <section class="bento-card install-bento" id="install">
+        <div class="install-top">
+          <div>
+            <div class="eyebrow-row"><span data-i18n="install.eyebrow">INSTALLATION</span></div>
+            <h2 class="bento-heading-sm" data-i18n="install.title">HOW TO INSTALL ZYNC</h2>
+          </div>
+          <p class="install-sub" data-i18n="install.subtitle">Download Zync v<span class="release-ver">1.0.0</span> directly below and follow the setup steps for your platform.</p>
+        </div>
+
+        <div class="downloads-grid" aria-label="Direct downloads">
+          <!-- Android -->
+          <div class="download-card">
+            <div class="dl-head">
+              <div class="plat-icon plat-icon-sm" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="6" y="2" width="12" height="20" rx="3"/>
+                  <line x1="12" y1="18" x2="12.01" y2="18"/>
+                </svg>
+              </div>
+              <div>
+                <h3>Android</h3>
+                <span class="dl-meta">v<span class="release-ver">1.0.0</span> &middot; API 24+</span>
+              </div>
+            </div>
+
+            <a id="dlAndroidUniversal" class="pill-btn pill-light dl-primary-btn" href="https://github.com/zahidzta/zync/releases/download/v1.0.0/zync-1.0.0-android-universal.apk" rel="noopener noreferrer">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/>
+              </svg>
+              <span data-i18n="dl.android.universal">Download APK (Universal)</span>
+            </a>
+
+            <details class="apk-dropdown">
+              <summary class="apk-dropdown-toggle">
+                <span data-i18n="dl.android.specific">Download specific APK</span>
+                <svg class="apk-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6"/>
+                </svg>
+              </summary>
+              <div class="apk-dropdown-menu">
+                <a id="dlAndroidArm64" href="https://github.com/zahidzta/zync/releases/download/v1.0.0/zync-1.0.0-android-arm64-v8a.apk" rel="noopener noreferrer">
+                  <strong>arm64-v8a</strong>
+                  <span data-i18n="dl.android.arm64Hint">Modern phones (recommended)</span>
+                </a>
+                <a id="dlAndroidArm32" href="https://github.com/zahidzta/zync/releases/download/v1.0.0/zync-1.0.0-android-armeabi-v7a.apk" rel="noopener noreferrer">
+                  <strong>armeabi-v7a</strong>
+                  <span data-i18n="dl.android.arm32Hint">Older 32-bit devices</span>
+                </a>
+                <a id="dlAndroidX64" href="https://github.com/zahidzta/zync/releases/download/v1.0.0/zync-1.0.0-android-x86_64.apk" rel="noopener noreferrer">
+                  <strong>x86_64</strong>
+                  <span data-i18n="dl.android.x64Hint">Emulators &amp; x86_64</span>
+                </a>
+              </div>
+            </details>
+          </div>
+
+          <!-- Windows -->
+          <div class="download-card">
+            <div class="dl-head">
+              <div class="plat-icon plat-icon-sm" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M3 5.5 10.5 4.4v7.1H3V5.5zm8.6-1.2L21 3v8.5h-9.4V4.3zM3 12.5h7.5v7.1L3 18.5v-6zm8.6 0H21V21l-9.4-1.3v-7.2z"/>
+                </svg>
+              </div>
+              <div>
+                <h3>Windows</h3>
+                <span class="dl-meta">v<span class="release-ver">1.0.0</span> &middot; Win 10/11 (x64)</span>
+              </div>
+            </div>
+
+            <a id="dlWindowsExe" class="pill-btn pill-light dl-primary-btn" href="https://github.com/zahidzta/zync/releases/download/v1.0.0/zync-1.0.0-windows-x64.zip" rel="noopener noreferrer">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/>
+              </svg>
+              <span data-i18n="dl.windows.btn">Download for Windows (.exe)</span>
+            </a>
+
+            <p class="dl-note" data-i18n="dl.windows.note">Portable <code>.zip</code> (x64) &middot; extract folder &amp; run <code>zync.exe</code></p>
+          </div>
+
+          <!-- Linux -->
+          <div class="download-card">
+            <div class="dl-head">
+              <div class="plat-icon plat-icon-sm" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="4" width="18" height="12" rx="2"/>
+                  <path d="M2 20h20"/>
+                </svg>
+              </div>
+              <div>
+                <h3>Linux</h3>
+                <span class="dl-meta">v<span class="release-ver">1.0.0</span> &middot; x86_64</span>
+              </div>
+            </div>
+
+            <a id="dlLinuxAppImage" class="pill-btn pill-light dl-primary-btn" href="https://github.com/zahidzta/zync/releases/download/v1.0.0/Zync-1.0.0-x86_64.AppImage" rel="noopener noreferrer">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/>
+              </svg>
+              <span data-i18n="dl.linux.appimage">Download AppImage (x64)</span>
+            </a>
+
+            <a id="dlLinuxDeb" class="dl-secondary-link" href="https://github.com/zahidzta/zync/releases/download/v1.0.0/zync_1.0.0_amd64.deb" rel="noopener noreferrer" data-i18n="dl.linux.deb">
+              Or download Debian / Ubuntu (<code>.deb</code>)
+            </a>
+          </div>
         </div>
 
         <div class="install-box">
@@ -501,13 +670,22 @@
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="linux">Linux</button>
           </div>
 
-          <!-- Android Tab -->
           <div class="tab-panel active" id="panel-android" role="tabpanel">
+            <div class="tab-panel-toolbar">
+              <a class="pill-btn pill-outline pill-btn-sm video-tutorial-btn" data-tutorial="android" href="#install">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M8 5v14l11-7z"/>
+                </svg>
+                <span data-i18n="install.watchVideo">Watch installation video tutorial</span>
+              </a>
+              <span class="video-tutorial-status" role="status" aria-live="polite"></span>
+            </div>
+
             <h3 data-i18n="install.android.step1">1. Download and install the APK</h3>
             <ul>
-              <li data-i18n="install.android.arm64"><strong>Modern phones (recommended):</strong> <code>zync-&lt;version&gt;-android-arm64-v8a.apk</code></li>
-              <li data-i18n="install.android.arm32"><strong>Older 32-bit devices:</strong> <code>zync-&lt;version&gt;-android-armeabi-v7a.apk</code></li>
-              <li data-i18n="install.android.univ"><strong>Universal fallback:</strong> <code>zync-&lt;version&gt;-android-universal.apk</code></li>
+              <li data-i18n="install.android.arm64"><strong>Modern phones (recommended):</strong> <code>zync-<span class="release-ver">1.0.0</span>-android-arm64-v8a.apk</code></li>
+              <li data-i18n="install.android.arm32"><strong>Older 32-bit devices:</strong> <code>zync-<span class="release-ver">1.0.0</span>-android-armeabi-v7a.apk</code></li>
+              <li data-i18n="install.android.univ"><strong>Universal fallback:</strong> <code>zync-<span class="release-ver">1.0.0</span>-android-universal.apk</code></li>
             </ul>
             <p class="muted" data-i18n="install.android.unknown">Allow <em>Install unknown apps</em> for your browser or file manager if prompted.</p>
 
@@ -532,10 +710,19 @@
             </div>
           </div>
 
-          <!-- Windows Tab -->
           <div class="tab-panel" id="panel-windows" role="tabpanel">
+            <div class="tab-panel-toolbar">
+              <a class="pill-btn pill-outline pill-btn-sm video-tutorial-btn" data-tutorial="windows" href="#install">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M8 5v14l11-7z"/>
+                </svg>
+                <span data-i18n="install.watchVideo">Watch installation video tutorial</span>
+              </a>
+              <span class="video-tutorial-status" role="status" aria-live="polite"></span>
+            </div>
+
             <h3 data-i18n="install.windows.step1">1. Extract and run</h3>
-            <p data-i18n="install.windows.extract">Download <code>zync-&lt;version&gt;-windows-x64.zip</code>, extract it to a permanent folder (e.g. <code>C:\Tools\Zync</code>), and run <code>zync.exe</code>.</p>
+            <p data-i18n="install.windows.extract">Download <code>zync-<span class="release-ver">1.0.0</span>-windows-x64.zip</code>, extract it to a permanent folder (e.g. <code>C:\Tools\Zync</code>), and run <code>zync.exe</code>.</p>
             <div class="callout" data-i18n="install.windows.smartscreen">
               <strong>SmartScreen note:</strong> Because community builds are not EV code-signed, click <em>More info &rarr; Run anyway</em> if SmartScreen prompts you.
             </div>
@@ -552,8 +739,17 @@ New-NetFirewallRule -DisplayName "Zync mDNS Discovery (UDP 5353)" `
             </div>
           </div>
 
-          <!-- Linux Tab -->
           <div class="tab-panel" id="panel-linux" role="tabpanel">
+            <div class="tab-panel-toolbar">
+              <a class="pill-btn pill-outline pill-btn-sm video-tutorial-btn" data-tutorial="linux" href="#install">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M8 5v14l11-7z"/>
+                </svg>
+                <span data-i18n="install.watchVideo">Watch installation video tutorial</span>
+              </a>
+              <span class="video-tutorial-status" role="status" aria-live="polite"></span>
+            </div>
+
             <h3 data-i18n="install.linux.step1">1. Install runtime dependencies</h3>
             <div class="code-block">
               <button type="button" class="copy-btn" data-i18n="install.copy">Copy</button>
@@ -571,11 +767,11 @@ sudo pacman -S --needed gtk3 libayatana-appindicator avahi</code></pre>
             <div class="code-block">
               <button type="button" class="copy-btn" data-i18n="install.copy">Copy</button>
               <pre><code># Option A: Debian / Ubuntu (.deb)
-sudo apt install ./zync_&lt;version&gt;_amd64.deb
+sudo apt install ./zync_<span class="release-ver">1.0.0</span>_amd64.deb
 
 # Option B: Any x64 distro (.AppImage)
-chmod +x ./Zync-&lt;version&gt;-x86_64.AppImage
-./Zync-&lt;version&gt;-x86_64.AppImage</code></pre>
+chmod +x ./Zync-<span class="release-ver">1.0.0</span>-x86_64.AppImage
+./Zync-<span class="release-ver">1.0.0</span>-x86_64.AppImage</code></pre>
             </div>
             <div class="callout" data-i18n="install.linux.gnome">
               <strong>Stock GNOME tray note:</strong> Install and enable the <em>AppIndicator and KStatusNotifierItem Support</em> extension (<code>gnome-shell-extension-appindicator</code>) so the tray icon stays visible when you close the window. On Ubuntu 22.04+, if AppImage complains about <code>libfuse.so.2</code>, install <code>libfuse2</code> / <code>libfuse2t64</code> or run with <code>--appimage-extract-and-run</code>.
@@ -595,26 +791,35 @@ sudo firewall-cmd --permanent --add-port=47832/tcp --add-service=mdns && sudo fi
           <div class="install-footer">
             <div>
               <strong data-i18n="install.verifyTitle">Verify checksums (optional):</strong>
-              <code class="inline-cmd">sha256sum -c SHA256SUMS.txt --ignore-missing</code>
+              <code>sha256sum -c SHA256SUMS.txt --ignore-missing</code>
             </div>
             <div class="install-links">
-              <a href="https://github.com/zahidzta/zync/releases" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" data-i18n="install.downloadBtn">Go to GitHub Releases</a>
-              <a href="https://github.com/zahidzta/zync/blob/main/docs/INSTALL.md" class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" data-i18n="install.fullGuide">Full Install Guide</a>
+              <a href="https://github.com/zahidzta/zync/releases" class="pill-cta pill-cta-sm" target="_blank" rel="noopener noreferrer" data-i18n="install.downloadBtn">Go to GitHub Releases</a>
+              <a href="https://github.com/zahidzta/zync/blob/main/docs/INSTALL.md" class="pill-btn pill-outline pill-btn-sm" target="_blank" rel="noopener noreferrer" data-i18n="install.fullGuide">Full Install Guide</a>
             </div>
           </div>
         </div>
-      </div>
-    </section>
-  </main>
+      </section>
 
-  <footer class="footer">
-    <div class="container footer-inner">
-      <div class="footer-brand">
-        <img src="assets/zync.png" alt="Zync icon" width="28" height="28">
-        <div>
-          <strong>Zync</strong>
-          <p data-i18n="footer.tagline">Local-network bidirectional media remote control. No cloud, no accounts, no telemetry.</p>
+      <!-- Row 8: Rounded "Works With" Banner Strip -->
+      <section class="bento-card works-banner">
+        <div class="eyebrow-row eyebrow-center"><span data-i18n="works.eyebrow">WORKS WITH YOUR EXISTING PLAYERS</span></div>
+        <div class="works-logos">
+          <span>SPOTIFY</span>
+          <span>CHROME</span>
+          <span>FIREFOX</span>
+          <span>VLC</span>
+          <span>MPV</span>
+          <span>YOUTUBE MUSIC</span>
         </div>
+      </section>
+    </main>
+
+    <!-- Row 9: Minimal Dark Footer Bar -->
+    <footer class="footer-bar">
+      <div class="footer-brand">
+        <img src="assets/zync.png" alt="Zync icon" width="24" height="24">
+        <span data-i18n="footer.tagline">ZYNC &middot; OPEN SOURCE LOCAL-NETWORK MEDIA REMOTE</span>
       </div>
       <div class="footer-links">
         <a href="https://github.com/zahidzta/zync" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -622,8 +827,8 @@ sudo firewall-cmd --permanent --add-port=47832/tcp --add-service=mdns && sudo fi
         <a href="https://github.com/zahidzta/zync/blob/main/docs/INSTALL.md" target="_blank" rel="noopener noreferrer">docs/INSTALL.md</a>
         <a href="https://github.com/zahidzta/zync/blob/main/architecture.md" target="_blank" rel="noopener noreferrer">architecture.md</a>
       </div>
-    </div>
-  </footer>
+    </footer>
+  </div>
 
   <script src="script.js"></script>
 </body>

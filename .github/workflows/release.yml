@@ -150,16 +150,20 @@ jobs:
       - name: Build Windows release
         run: flutter build windows --release
 
-      - name: Package Windows ZIP
+      - name: Stage Windows release folder
         shell: pwsh
         run: |
-          ./packaging/windows/package_windows_zip.ps1 -Version "${{ needs.verify.outputs.version }}" -OutDir dist
+          $Version = "${{ needs.verify.outputs.version }}"
+          $StageDir = "dist/zync-$Version-windows-x64"
+          New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
+          Copy-Item -Path "build/windows/x64/runner/Release/*" -Destination $StageDir -Recurse -Force
+          Get-ChildItem -Path $StageDir -Filter "*.lib" -ErrorAction SilentlyContinue | Remove-Item -Force
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
-          name: zync-windows
-          path: dist/*.zip
+          name: zync-${{ needs.verify.outputs.version }}-windows-x64
+          path: dist/
 
   build-linux:
     name: Build Linux DEB and AppImage
@@ -219,11 +223,30 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download build artifacts
+      - name: Download Android artifacts
         uses: actions/download-artifact@v4
         with:
+          name: zync-android
           path: release-assets
-          merge-multiple: true
+
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: zync-linux
+          path: release-assets
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: zync-${{ needs.verify.outputs.version }}-windows-x64
+          path: windows-stage
+
+      - name: Package Windows release ZIP
+        run: |
+          VERSION="${{ needs.verify.outputs.version }}"
+          cd windows-stage
+          zip -r "../release-assets/zync-${VERSION}-windows-x64.zip" "zync-${VERSION}-windows-x64"
+          unzip -l "../release-assets/zync-${VERSION}-windows-x64.zip" | head -n 30
 
       - name: Generate SHA256 checksums
         working-directory: release-assets
@@ -234,6 +257,6 @@ jobs:
       - name: Create or update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          draft: true
+          draft: false
           generate_release_notes: true
           files: release-assets/*
