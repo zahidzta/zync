@@ -898,6 +898,10 @@
     activeTutorialKey = key;
     renderTutorialModalText(key);
 
+    tutorialVideo.defaultMuted = true;
+    tutorialVideo.muted = true;
+    tutorialVideo.volume = 0;
+
     if (tutorialVideo.getAttribute('src') !== item.src) {
       tutorialVideo.setAttribute('src', item.src);
       tutorialVideo.load();
@@ -933,6 +937,18 @@
       openTutorialModal(btn.dataset.tutorial);
     });
   });
+
+  if (tutorialVideo) {
+    tutorialVideo.defaultMuted = true;
+    tutorialVideo.muted = true;
+    tutorialVideo.volume = 0;
+    tutorialVideo.addEventListener('volumechange', () => {
+      if (!tutorialVideo.muted || tutorialVideo.volume > 0) {
+        tutorialVideo.muted = true;
+        tutorialVideo.volume = 0;
+      }
+    });
+  }
 
   if (tutorialModalClose) {
     tutorialModalClose.addEventListener('click', closeTutorialModal);
