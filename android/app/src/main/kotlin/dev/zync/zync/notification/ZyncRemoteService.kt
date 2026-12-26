@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -42,6 +43,8 @@ class ZyncRemoteService : Service() {
 
         private const val CUSTOM_DEVICE_PREV = "dev.zync.zync.custom.DEVICE_PREV"
         private const val CUSTOM_DEVICE_NEXT = "dev.zync.zync.custom.DEVICE_NEXT"
+        private const val CUSTOM_VOLUME_DOWN = "dev.zync.zync.custom.VOLUME_DOWN"
+        private const val CUSTOM_VOLUME_UP = "dev.zync.zync.custom.VOLUME_UP"
         private const val CUSTOM_DISMISS_REVOKE = "dev.zync.zync.custom.DISMISS_REVOKE"
     }
 
@@ -51,6 +54,8 @@ class ZyncRemoteService : Service() {
 
     private var variantBSession: MediaSessionCompat? = null
     private val variantCSessions = ArrayList<MediaSessionCompat>()
+    private var cachedVariantBArtworkKey: String? = null
+    private var cachedVariantBArtwork: Bitmap? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -64,6 +69,7 @@ class ZyncRemoteService : Service() {
         ensureChannel()
         when (intent?.action) {
             ACTION_STOP -> {
+                clearVariantBArtworkCache()
                 releaseAllSessions()
                 cancelExtraNotifications(keepCount = 0)
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -93,12 +99,14 @@ class ZyncRemoteService : Service() {
     }
 
     override fun onDestroy() {
+        clearVariantBArtworkCache()
         releaseAllSessions()
         releaseWakeLock()
         super.onDestroy()
     }
 
     private fun handleDismissAndRevoke(deviceId: String?) {
+        clearVariantBArtworkCache()
         ZyncAndroidBridge.emitAction("dismissAndRevoke", deviceId)
         releaseAllSessions()
         cancelExtraNotifications(keepCount = 0)
@@ -136,6 +144,7 @@ class ZyncRemoteService : Service() {
         }
 
         if (devices.isEmpty()) {
+            clearVariantBArtworkCache()
             releaseAllSessions()
             cancelExtraNotifications(keepCount = 1)
             val fallback = NotificationCompat.Builder(this, CHANNEL_ID)
@@ -159,6 +168,7 @@ class ZyncRemoteService : Service() {
             }
 
             NotificationVariantMode.C -> {
+                clearVariantBArtworkCache()
                 releaseVariantBSession()
                 renderVariantC(devices)
             }
@@ -171,6 +181,12 @@ class ZyncRemoteService : Service() {
     ) {
         val active = devices[activeIndex]
         val showArrows = devices.size > 1
+        val artwork = resolveCachedVariantBArtwork(active)
+        val deviceHeader = if (showArrows) {
+            "${active.deviceName} (${activeIndex + 1}/${devices.size})"
+        } else {
+            active.deviceName
+        }
 
         val session = variantBSession ?: MediaSessionCompat(this, "ZyncRemoteB").also {
             it.isActive = true
@@ -201,7 +217,20 @@ class ZyncRemoteService : Service() {
 
                 override fun onSeekTo(pos: Long) {
                     acquireActionWakeLock()
-                    ZyncAndroidBridge.emitAction("seek", active.deviceId, pos)
+                    val clamped = if (active.durationMs > 0L) {
+                        pos.coerceIn(0L, active.durationMs)
+                    } else {
+                        pos.coerceAtLeast(0L)
+                    }
+                    updateSessionPlaybackState(
+                        session,
+                        active.copy(
+                            positionMs = clamped,
+                            updatedAtEpochMs = System.currentTimeMillis(),
+                        ),
+                        includeDeviceSwitchCustomActions = showArrows,
+                    )
+                    ZyncAndroidBridge.emitAction("seek", active.deviceId, clamped)
                 }
 
                 override fun onCustomAction(action: String?, extras: Bundle?) {
@@ -209,6 +238,8 @@ class ZyncRemoteService : Service() {
                     when (action) {
                         CUSTOM_DEVICE_PREV -> ZyncAndroidBridge.emitAction("devicePrev")
                         CUSTOM_DEVICE_NEXT -> ZyncAndroidBridge.emitAction("deviceNext")
+                        CUSTOM_VOLUME_DOWN -> ZyncAndroidBridge.emitAction("volumeDown", active.deviceId)
+                        CUSTOM_VOLUME_UP -> ZyncAndroidBridge.emitAction("volumeUp", active.deviceId)
                         CUSTOM_DISMISS_REVOKE -> handleDismissAndRevoke(active.deviceId)
                     }
                 }
@@ -216,21 +247,25 @@ class ZyncRemoteService : Service() {
             handler,
         )
 
-        updateSessionMetadata(session, active)
-        updateSessionPlaybackState(session, active, includeDeviceSwitchCustomActions = showArrows)
+        updateSessionMetadata(session, active, albumLabel = deviceHeader, artworkOverride = artwork)
+        updateSessionPlaybackState(
+            session,
+            active,
+            includeDeviceSwitchCustomActions = showArrows,
+        )
 
+        val dismissIntent = createActionPendingIntent(309, "dismissAndRevoke", null)
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_zync_notification)
             .setContentTitle(active.title)
-            .setContentText(active.artist)
-            .setSubText(active.deviceName)
-            .setLargeIcon(active.resolveArtworkBitmap())
+            .setContentText(active.artistWithVolume())
+            .setSubText(deviceHeader)
+            .setLargeIcon(artwork)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(createOpenAppPendingIntent())
 
-        val dismissIntent = createActionPendingIntent(309, "dismissAndRevoke", null)
         val compactIndices: IntArray
         if (showArrows) {
             builder.addAction(
@@ -261,6 +296,11 @@ class ZyncRemoteService : Service() {
             compactIndices = intArrayOf(0, 2, 4)
         } else {
             builder.addAction(
+                R.drawable.ic_volume_down,
+                "Volume down",
+                createActionPendingIntent(306, "volumeDown", active.deviceId),
+            )
+            builder.addAction(
                 R.drawable.ic_media_previous,
                 "Previous",
                 createActionPendingIntent(302, "previous", active.deviceId),
@@ -276,21 +316,39 @@ class ZyncRemoteService : Service() {
                 createActionPendingIntent(304, "next", active.deviceId),
             )
             builder.addAction(
-                R.drawable.ic_close,
-                "Disconnect",
-                dismissIntent,
+                R.drawable.ic_volume_up,
+                "Volume up",
+                createActionPendingIntent(307, "volumeUp", active.deviceId),
             )
-            compactIndices = intArrayOf(0, 1, 2)
+            compactIndices = intArrayOf(1, 2, 3)
         }
 
-        val mediaStyle = MediaStyle()
-            .setMediaSession(session.sessionToken)
-            .setShowActionsInCompactView(*compactIndices)
-            .setShowCancelButton(true)
-            .setCancelButtonIntent(dismissIntent)
+        builder.setStyle(
+            MediaStyle()
+                .setMediaSession(session.sessionToken)
+                .setShowActionsInCompactView(*compactIndices)
+                .setShowCancelButton(true)
+                .setCancelButtonIntent(dismissIntent),
+        )
 
-        builder.setStyle(mediaStyle)
         startForegroundWithMediaType(NOTIFICATION_ID_BASE, builder.build())
+    }
+
+    private fun resolveCachedVariantBArtwork(active: RemoteDevicePayload): Bitmap {
+        val key = "${active.deviceId}|${active.deviceName}|${active.artworkBytes?.size ?: -1}|${active.artworkBytes?.contentHashCode() ?: 0}"
+        val cached = cachedVariantBArtwork
+        if (key == cachedVariantBArtworkKey && cached != null && !cached.isRecycled) {
+            return cached
+        }
+        val decoded = active.resolveArtworkBitmap(192)
+        cachedVariantBArtworkKey = key
+        cachedVariantBArtwork = decoded
+        return decoded
+    }
+
+    private fun clearVariantBArtworkCache() {
+        cachedVariantBArtworkKey = null
+        cachedVariantBArtwork = null
     }
 
     private fun renderVariantC(devices: List<RemoteDevicePayload>) {
@@ -334,13 +392,28 @@ class ZyncRemoteService : Service() {
 
                     override fun onSeekTo(pos: Long) {
                         acquireActionWakeLock()
-                        ZyncAndroidBridge.emitAction("seek", device.deviceId, pos)
+                        val clamped = if (device.durationMs > 0L) {
+                            pos.coerceIn(0L, device.durationMs)
+                        } else {
+                            pos.coerceAtLeast(0L)
+                        }
+                        updateSessionPlaybackState(
+                            session,
+                            device.copy(
+                                positionMs = clamped,
+                                updatedAtEpochMs = System.currentTimeMillis(),
+                            ),
+                            includeDeviceSwitchCustomActions = false,
+                        )
+                        ZyncAndroidBridge.emitAction("seek", device.deviceId, clamped)
                     }
 
                     override fun onCustomAction(action: String?, extras: Bundle?) {
                         acquireActionWakeLock()
-                        if (action == CUSTOM_DISMISS_REVOKE) {
-                            handleDismissAndRevoke(device.deviceId)
+                        when (action) {
+                            CUSTOM_VOLUME_DOWN -> ZyncAndroidBridge.emitAction("volumeDown", device.deviceId)
+                            CUSTOM_VOLUME_UP -> ZyncAndroidBridge.emitAction("volumeUp", device.deviceId)
+                            CUSTOM_DISMISS_REVOKE -> handleDismissAndRevoke(device.deviceId)
                         }
                     }
                 },
@@ -348,11 +421,7 @@ class ZyncRemoteService : Service() {
             )
 
             updateSessionMetadata(session, device)
-            updateSessionPlaybackState(
-                session,
-                device,
-                includeDeviceSwitchCustomActions = false,
-            )
+            updateSessionPlaybackState(session, device)
 
             val requestBase = 400 + index * 10
             val dismissIntent = createActionPendingIntent(
@@ -363,7 +432,7 @@ class ZyncRemoteService : Service() {
             val notification = NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_zync_notification)
                 .setContentTitle(device.title)
-                .setContentText(device.artist)
+                .setContentText(device.artistWithVolume())
                 .setSubText(device.deviceName)
                 .setLargeIcon(device.resolveArtworkBitmap())
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -371,6 +440,11 @@ class ZyncRemoteService : Service() {
                 .setOnlyAlertOnce(true)
                 .setGroup("zync_variant_c_$index")
                 .setContentIntent(createOpenAppPendingIntent())
+                .addAction(
+                    R.drawable.ic_volume_down,
+                    "Volume down",
+                    createActionPendingIntent(requestBase + 5, "volumeDown", device.deviceId),
+                )
                 .addAction(
                     R.drawable.ic_media_previous,
                     "Previous",
@@ -387,14 +461,14 @@ class ZyncRemoteService : Service() {
                     createActionPendingIntent(requestBase + 3, "next", device.deviceId),
                 )
                 .addAction(
-                    R.drawable.ic_close,
-                    "Disconnect",
-                    dismissIntent,
+                    R.drawable.ic_volume_up,
+                    "Volume up",
+                    createActionPendingIntent(requestBase + 6, "volumeUp", device.deviceId),
                 )
                 .setStyle(
                     MediaStyle()
                         .setMediaSession(session.sessionToken)
-                        .setShowActionsInCompactView(0, 1, 2)
+                        .setShowActionsInCompactView(1, 2, 3)
                         .setShowCancelButton(true)
                         .setCancelButtonIntent(dismissIntent),
                 )
@@ -414,15 +488,17 @@ class ZyncRemoteService : Service() {
     private fun updateSessionMetadata(
         session: MediaSessionCompat,
         device: RemoteDevicePayload,
+        albumLabel: String = device.deviceName,
+        artworkOverride: Bitmap? = null,
     ) {
         val metadata = MediaMetadataCompat.Builder()
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, device.title)
-            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, device.artist)
-            .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, device.deviceName)
+            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, device.artistWithVolume())
+            .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, albumLabel)
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, device.durationMs)
             .putBitmap(
                 MediaMetadataCompat.METADATA_KEY_ALBUM_ART,
-                device.resolveArtworkBitmap(),
+                artworkOverride ?: device.resolveArtworkBitmap(),
             )
             .build()
         session.setMetadata(metadata)
@@ -431,7 +507,7 @@ class ZyncRemoteService : Service() {
     private fun updateSessionPlaybackState(
         session: MediaSessionCompat,
         device: RemoteDevicePayload,
-        includeDeviceSwitchCustomActions: Boolean,
+        includeDeviceSwitchCustomActions: Boolean = false,
     ) {
         val stateCode = when (device.status) {
             "playing" -> PlaybackStateCompat.STATE_PLAYING
@@ -445,7 +521,9 @@ class ZyncRemoteService : Service() {
         if (device.canPause) actions = actions or PlaybackStateCompat.ACTION_PAUSE
         if (device.canSkipNext) actions = actions or PlaybackStateCompat.ACTION_SKIP_TO_NEXT
         if (device.canSkipPrevious) actions = actions or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
-        if (device.canSeek) actions = actions or PlaybackStateCompat.ACTION_SEEK_TO
+        if (device.canSeek && device.durationMs > 0L) {
+            actions = actions or PlaybackStateCompat.ACTION_SEEK_TO
+        }
 
         val builder = PlaybackStateCompat.Builder()
             .setActions(actions)
@@ -467,6 +545,20 @@ class ZyncRemoteService : Service() {
                 ).build(),
             )
         }
+        builder.addCustomAction(
+            PlaybackStateCompat.CustomAction.Builder(
+                CUSTOM_VOLUME_DOWN,
+                "Volume down",
+                R.drawable.ic_volume_down,
+            ).build(),
+        )
+        builder.addCustomAction(
+            PlaybackStateCompat.CustomAction.Builder(
+                CUSTOM_VOLUME_UP,
+                "Volume up",
+                R.drawable.ic_volume_up,
+            ).build(),
+        )
         builder.addCustomAction(
             PlaybackStateCompat.CustomAction.Builder(
                 CUSTOM_DISMISS_REVOKE,

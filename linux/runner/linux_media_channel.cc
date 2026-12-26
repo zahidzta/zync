@@ -9,6 +9,40 @@ namespace {
 constexpr const char* kMethodChannelName = "dev.zync.zync/linux_media";
 constexpr const char* kEventChannelName = "dev.zync.zync/linux_media_events";
 
+struct SnapshotIdleContext {
+  std::shared_ptr<std::atomic<bool>> alive;
+  LinuxMediaChannel* channel;
+  LinuxMediaSnapshot snapshot;
+  void (*emit)(LinuxMediaChannel*, const LinuxMediaSnapshot&);
+};
+
+struct MethodReplyContext {
+  std::shared_ptr<std::atomic<bool>> alive;
+  std::shared_ptr<FlMethodCall> method_call;
+  bool ok;
+};
+
+gboolean OnSnapshotIdle(gpointer user_data) {
+  auto* ctx = static_cast<SnapshotIdleContext*>(user_data);
+  if (ctx->alive->load()) {
+    ctx->emit(ctx->channel, ctx->snapshot);
+  }
+  delete ctx;
+  return G_SOURCE_REMOVE;
+}
+
+gboolean OnMethodReplyIdle(gpointer user_data) {
+  auto* ctx = static_cast<MethodReplyContext*>(user_data);
+  if (ctx->alive->load()) {
+    g_autoptr(FlValue) ok_value = fl_value_new_bool(ctx->ok);
+    g_autoptr(FlMethodResponse) response =
+        FL_METHOD_RESPONSE(fl_method_success_response_new(ok_value));
+    fl_method_call_respond(ctx->method_call.get(), response, nullptr);
+  }
+  delete ctx;
+  return G_SOURCE_REMOVE;
+}
+
 }  // namespace
 
 LinuxMediaChannel::LinuxMediaChannel(FlBinaryMessenger* messenger)
@@ -26,12 +60,19 @@ LinuxMediaChannel::LinuxMediaChannel(FlBinaryMessenger* messenger)
       event_channel_, &LinuxMediaChannel::OnEventListen,
       &LinuxMediaChannel::OnEventCancel, this, nullptr);
 
-  bridge_->Start([this](const LinuxMediaSnapshot& snapshot) {
-    EmitSnapshot(snapshot);
+  auto alive = alive_;
+  bridge_->Start([this, alive](const LinuxMediaSnapshot& snapshot) {
+    auto* ctx = new SnapshotIdleContext{
+        alive, this, snapshot,
+        [](LinuxMediaChannel* channel, const LinuxMediaSnapshot& snap) {
+          channel->EmitSnapshot(snap);
+        }};
+    g_idle_add(&OnSnapshotIdle, ctx);
   });
 }
 
 LinuxMediaChannel::~LinuxMediaChannel() {
+  alive_->store(false);
   event_listening_ = false;
   if (bridge_) {
     bridge_->Stop();
@@ -68,6 +109,10 @@ FlValue* LinuxMediaChannel::SnapshotToFlValue(
   fl_value_set_string_take(map, "durationMs",
                            fl_value_new_int(snapshot.duration_ms));
   fl_value_set_string_take(
+      map, "volumePercent",
+      snapshot.volume_percent >= 0 ? fl_value_new_int(snapshot.volume_percent)
+                                   : fl_value_new_null());
+  fl_value_set_string_take(
       map, "updatedAtEpochMs",
       snapshot.has_updated_at ? fl_value_new_int(snapshot.updated_at_epoch_ms)
                               : fl_value_new_null());
@@ -95,6 +140,17 @@ FlValue* LinuxMediaChannel::SnapshotToFlValue(
   return map;
 }
 
+LinuxMprisBridge::CommandCallback LinuxMediaChannel::MakeAsyncResponder(
+    FlMethodCall* method_call) {
+  auto alive = alive_;
+  auto call_ref = std::shared_ptr<FlMethodCall>(
+      FL_METHOD_CALL(g_object_ref(method_call)), g_object_unref);
+  return [alive, call_ref](bool ok) {
+    auto* ctx = new MethodReplyContext{alive, call_ref, ok};
+    g_idle_add(&OnMethodReplyIdle, ctx);
+  };
+}
+
 void LinuxMediaChannel::EmitSnapshot(const LinuxMediaSnapshot& snapshot) {
   if (!event_listening_ || event_channel_ == nullptr) {
     return;
@@ -114,24 +170,22 @@ void LinuxMediaChannel::OnMethodCall(FlMethodChannel* channel,
   }
 
   const gchar* method = fl_method_call_get_name(method_call);
-  g_autoptr(FlMethodResponse) response = nullptr;
 
   if (std::strcmp(method, "getState") == 0) {
     g_autoptr(FlValue) value =
         SnapshotToFlValue(self->bridge_->GetCurrentSnapshot());
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(value));
+    g_autoptr(FlMethodResponse) response =
+        FL_METHOD_RESPONSE(fl_method_success_response_new(value));
+    fl_method_call_respond(method_call, response, nullptr);
+    self->bridge_->RequestRefresh();
   } else if (std::strcmp(method, "play") == 0) {
-    g_autoptr(FlValue) ok = fl_value_new_bool(self->bridge_->Play());
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
+    self->bridge_->PlayAsync(self->MakeAsyncResponder(method_call));
   } else if (std::strcmp(method, "pause") == 0) {
-    g_autoptr(FlValue) ok = fl_value_new_bool(self->bridge_->Pause());
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
+    self->bridge_->PauseAsync(self->MakeAsyncResponder(method_call));
   } else if (std::strcmp(method, "next") == 0) {
-    g_autoptr(FlValue) ok = fl_value_new_bool(self->bridge_->Next());
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
+    self->bridge_->NextAsync(self->MakeAsyncResponder(method_call));
   } else if (std::strcmp(method, "previous") == 0) {
-    g_autoptr(FlValue) ok = fl_value_new_bool(self->bridge_->Previous());
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
+    self->bridge_->PreviousAsync(self->MakeAsyncResponder(method_call));
   } else if (std::strcmp(method, "seek") == 0) {
     int64_t position_ms = 0;
     FlValue* args = fl_method_call_get_args(method_call);
@@ -142,14 +196,17 @@ void LinuxMediaChannel::OnMethodCall(FlMethodChannel* channel,
         position_ms = fl_value_get_int(raw_pos);
       }
     }
-    g_autoptr(FlValue) ok =
-        fl_value_new_bool(self->bridge_->Seek(position_ms));
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
+    self->bridge_->SeekAsync(position_ms,
+                             self->MakeAsyncResponder(method_call));
+  } else if (std::strcmp(method, "volumeUp") == 0) {
+    self->bridge_->VolumeUpAsync(self->MakeAsyncResponder(method_call));
+  } else if (std::strcmp(method, "volumeDown") == 0) {
+    self->bridge_->VolumeDownAsync(self->MakeAsyncResponder(method_call));
   } else {
-    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+    g_autoptr(FlMethodResponse) response =
+        FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+    fl_method_call_respond(method_call, response, nullptr);
   }
-
-  fl_method_call_respond(method_call, response, nullptr);
 }
 
 FlMethodErrorResponse* LinuxMediaChannel::OnEventListen(FlEventChannel* channel,
@@ -161,6 +218,7 @@ FlMethodErrorResponse* LinuxMediaChannel::OnEventListen(FlEventChannel* channel,
   if (self != nullptr && self->bridge_) {
     self->event_listening_ = true;
     self->EmitSnapshot(self->bridge_->GetCurrentSnapshot());
+    self->bridge_->RequestRefresh();
   }
   return nullptr;
 }

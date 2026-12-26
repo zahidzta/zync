@@ -89,6 +89,10 @@ class LinuxMediaController implements MediaController {
     final rawArtwork = map['artworkBytes'];
     final Uint8List? artworkBytes =
         rawArtwork is Uint8List && rawArtwork.isNotEmpty ? rawArtwork : null;
+    final rawVolume = map['volumePercent'];
+    final int? volumePercent = rawVolume is int
+        ? rawVolume.clamp(0, 100)
+        : (rawVolume is num ? rawVolume.toInt().clamp(0, 100) : null);
 
     final rawCaps = map['capabilities'];
     final capsMap = rawCaps is Map<Object?, Object?>
@@ -105,6 +109,7 @@ class LinuxMediaController implements MediaController {
           ? DateTime.fromMillisecondsSinceEpoch(updatedAtEpochMs, isUtc: true)
           : null,
       artworkBytes: artworkBytes,
+      volumePercent: volumePercent,
       capabilities: MediaCapabilities(
         canPlay: _readBool(capsMap, 'canPlay'),
         canPause: _readBool(capsMap, 'canPause'),
@@ -158,6 +163,12 @@ class LinuxMediaController implements MediaController {
     final ms = position.inMilliseconds < 0 ? 0 : position.inMilliseconds;
     return _invoke('seek', <String, Object?>{'positionMs': ms});
   }
+
+  @override
+  Future<void> volumeUp() => _invoke('volumeUp');
+
+  @override
+  Future<void> volumeDown() => _invoke('volumeDown');
 
   @override
   Future<void> dispose() async {

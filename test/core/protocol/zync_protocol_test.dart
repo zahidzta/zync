@@ -72,6 +72,7 @@ void main() {
           duration: const Duration(minutes: 3),
           updatedAtUtc: DateTime.utc(2026, 12, 17, 18, 0, 0),
           artworkBytes: Uint8List.fromList(<int>[1, 2, 3, 4]),
+          volumePercent: 65,
           capabilities: const MediaCapabilities(
             canPlay: true,
             canPause: true,
@@ -95,6 +96,23 @@ void main() {
       expect(decodedCmd.action, RemoteMediaAction.seek);
       expect(decodedCmd.positionMs, 45000);
 
+      const volUpCmd = MediaCommandMessage(
+        action: RemoteMediaAction.volumeUp,
+        targetDeviceId: 'srv-1',
+      );
+      expect(
+        (decodeZyncMessage(volUpCmd.encode()) as MediaCommandMessage).action,
+        RemoteMediaAction.volumeUp,
+      );
+      const volDownCmd = MediaCommandMessage(
+        action: RemoteMediaAction.volumeDown,
+        targetDeviceId: 'srv-1',
+      );
+      expect(
+        (decodeZyncMessage(volDownCmd.encode()) as MediaCommandMessage).action,
+        RemoteMediaAction.volumeDown,
+      );
+
       const revokedMsg = RevokedMessage(reason: 'revoked');
       expect(
         (decodeZyncMessage(revokedMsg.encode()) as RevokedMessage).reason,
@@ -106,6 +124,51 @@ void main() {
         (decodeZyncMessage(errorMsg.encode()) as ErrorMessage).code,
         'unauthorized',
       );
+
+      const introMsg = PeerIntroduceMessage(
+        introId: 'intro-1',
+        deviceId: 'dev-c',
+        deviceName: 'Phone C',
+        platform: 'android',
+        certFingerprintSha256:
+            'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+        sharedSecret: 'mesh-secret',
+        listenPort: 47832,
+        host: '192.168.1.30',
+        introducedBy: 'srv-1',
+        initiateDial: true,
+      );
+      final decodedIntro =
+          decodeZyncMessage(introMsg.encode()) as PeerIntroduceMessage;
+      expect(decodedIntro.introId, 'intro-1');
+      expect(decodedIntro.deviceId, 'dev-c');
+      expect(decodedIntro.deviceName, 'Phone C');
+      expect(decodedIntro.platform, 'android');
+      expect(decodedIntro.sharedSecret, 'mesh-secret');
+      expect(decodedIntro.listenPort, 47832);
+      expect(decodedIntro.host, '192.168.1.30');
+      expect(decodedIntro.introducedBy, 'srv-1');
+      expect(decodedIntro.initiateDial, isTrue);
+
+      const introAck = PeerIntroduceAckMessage(
+        introId: 'intro-1',
+        accepted: false,
+        reason: 'revoked',
+      );
+      final decodedAck =
+          decodeZyncMessage(introAck.encode()) as PeerIntroduceAckMessage;
+      expect(decodedAck.introId, 'intro-1');
+      expect(decodedAck.accepted, isFalse);
+      expect(decodedAck.reason, 'revoked');
+
+      const peerLeft = PeerLeftMessage(
+        deviceId: 'dev-c',
+        reason: 'Leaving mesh',
+      );
+      final decodedLeft =
+          decodeZyncMessage(peerLeft.encode()) as PeerLeftMessage;
+      expect(decodedLeft.deviceId, 'dev-c');
+      expect(decodedLeft.reason, 'Leaving mesh');
     });
 
     test('rejects unsupported protocol version and invalid seek', () {

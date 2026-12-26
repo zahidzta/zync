@@ -35,9 +35,17 @@ data class RemoteDevicePayload(
     val canSeek: Boolean,
     val isSimulated: Boolean,
     val artworkBytes: ByteArray?,
+    val volumePercent: Int? = null,
 ) {
     val isPlaying: Boolean
         get() = status == "playing"
+
+    fun artistWithVolume(): String {
+        val vol = volumePercent ?: return artist
+        return if (artist.isNotBlank()) "$artist · Vol $vol%" else "Vol $vol%"
+    }
+
+    fun volumeLabel(): String = volumePercent?.let { "Vol $it%" } ?: "Vol --"
 
     fun estimatedPositionMs(nowEpochMs: Long = System.currentTimeMillis()): Long {
         if (!isPlaying || updatedAtEpochMs <= 0L) {
@@ -48,12 +56,34 @@ data class RemoteDevicePayload(
         return if (durationMs > 0L) raw.coerceAtMost(durationMs) else raw
     }
 
-    fun resolveArtworkBitmap(): Bitmap {
+    fun formatDuration(ms: Long): String {
+        val totalSeconds = ms.coerceAtLeast(0L) / 1000L
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0L) {
+            "%d:%02d:%02d".format(hours, minutes, seconds)
+        } else {
+            "%d:%02d".format(minutes, seconds)
+        }
+    }
+
+    fun resolveArtworkBitmap(maxDim: Int = 192): Bitmap {
         val bytes = artworkBytes
         if (bytes != null && bytes.isNotEmpty()) {
             try {
                 val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 if (decoded != null) {
+                    if (decoded.width > maxDim || decoded.height > maxDim) {
+                        val scale = maxDim.toFloat() / maxOf(decoded.width, decoded.height)
+                        val targetWidth = (decoded.width * scale).toInt().coerceAtLeast(1)
+                        val targetHeight = (decoded.height * scale).toInt().coerceAtLeast(1)
+                        val scaled = Bitmap.createScaledBitmap(decoded, targetWidth, targetHeight, true)
+                        if (scaled !== decoded) {
+                            decoded.recycle()
+                        }
+                        return scaled
+                    }
                     return decoded
                 }
             } catch (_: Exception) {
@@ -79,6 +109,7 @@ data class RemoteDevicePayload(
             val canSeek = map["canSeek"] as? Boolean ?: false
             val isSimulated = map["isSimulated"] as? Boolean ?: false
             val artworkBytes = map["artworkBytes"] as? ByteArray
+            val volumePercent = (map["volumePercent"] as? Number)?.toInt()?.coerceIn(0, 100)
 
             return RemoteDevicePayload(
                 deviceId = deviceId,
@@ -96,6 +127,7 @@ data class RemoteDevicePayload(
                 canSeek = canSeek,
                 isSimulated = isSimulated,
                 artworkBytes = artworkBytes,
+                volumePercent = volumePercent,
             )
         }
     }

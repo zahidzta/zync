@@ -27,6 +27,7 @@ void main() {
                 'durationMs': 180000,
                 'updatedAtEpochMs': 1700000000000,
                 'artworkBytes': Uint8List.fromList(<int>[9, 8, 7]),
+                'volumePercent': 40,
                 'capabilities': <String, Object?>{
                   'canPlay': true,
                   'canPause': true,
@@ -61,12 +62,15 @@ void main() {
         Uint8List.fromList(<int>[9, 8, 7]),
       );
       expect(controller.currentState.capabilities.canSeek, isTrue);
+      expect(controller.currentState.volumePercent, 40);
 
       await controller.play();
       await controller.pause();
       await controller.next();
       await controller.previous();
       await controller.seek(const Duration(seconds: 60));
+      await controller.volumeUp();
+      await controller.volumeDown();
 
       expect(
         calls.map((c) => c.method).toList(),
@@ -77,6 +81,8 @@ void main() {
           'next',
           'previous',
           'seek',
+          'volumeUp',
+          'volumeDown',
         ]),
       );
       final seekCall = calls.firstWhere((c) => c.method == 'seek');

@@ -36,6 +36,7 @@ $ZipPath = Join-Path $OutDir "$PackageName.zip"
 try {
   New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
   Copy-Item -Path (Join-Path $ReleaseDir "*") -Destination $StageDir -Recurse -Force
+  Get-ChildItem -Path $StageDir -Filter "*.lib" -ErrorAction SilentlyContinue | Remove-Item -Force
   if (Test-Path $ZipPath) {
     Remove-Item -Path $ZipPath -Force
   }

@@ -10,6 +10,7 @@ class PairingPayload {
     required this.fingerprintSha256,
     required this.serverId,
     required this.serverName,
+    this.alternateHosts = const <String>[],
   });
 
   /// Current pairing URI version.
@@ -33,6 +34,9 @@ class PairingPayload {
   /// Human-readable host name.
   final String serverName;
 
+  /// Optional fallback LAN IPv4/host addresses advertised for pairing.
+  final List<String> alternateHosts;
+
   /// Encodes this payload as a `zync://pair?...` URI.
   Uri toUri() {
     return Uri(
@@ -46,6 +50,7 @@ class PairingPayload {
         'fp': normalizeFingerprint(fingerprintSha256),
         'id': serverId,
         'n': serverName,
+        if (alternateHosts.isNotEmpty) 'ah': alternateHosts.join(','),
       },
     );
   }
@@ -99,6 +104,15 @@ class PairingPayload {
     }
 
     final serverName = (params['n'] ?? '').trim();
+    final rawAlternates = params['ah'] ?? '';
+    final alternateHosts = <String>[];
+    final seen = <String>{host};
+    for (final entry in rawAlternates.split(',')) {
+      final candidate = entry.trim();
+      if (candidate.isNotEmpty && seen.add(candidate)) {
+        alternateHosts.add(candidate);
+      }
+    }
     return PairingPayload(
       host: host,
       port: port,
@@ -106,6 +120,7 @@ class PairingPayload {
       fingerprintSha256: fp,
       serverId: serverId,
       serverName: serverName.isEmpty ? host : serverName,
+      alternateHosts: List<String>.unmodifiable(alternateHosts),
     );
   }
 }

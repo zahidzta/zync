@@ -123,8 +123,8 @@ class DesktopTrayWindowController implements DesktopShellController {
     }
     try {
       window.title = strings.appTitle;
-      window.minimumSize = const Size(340, 210).toNative();
-      window.setSize(const Size(390, 250).toNative(), false);
+      window.minimumSize = const Size(340, 240).toNative();
+      window.setSize(const Size(390, 285).toNative(), false);
       _windowListenerId = window.addListener(_handleWindowEvent);
     } catch (_) {}
   }

@@ -91,6 +91,7 @@ class MediaState {
     required this.updatedAtUtc,
     required this.capabilities,
     this.artworkBytes,
+    this.volumePercent,
   });
 
   /// Empty state used when no active media session exists.
@@ -102,7 +103,8 @@ class MediaState {
       duration = Duration.zero,
       updatedAtUtc = null,
       capabilities = const MediaCapabilities.none(),
-      artworkBytes = null;
+      artworkBytes = null,
+      volumePercent = null;
 
   /// Current track or video title, if available.
   final String? title;
@@ -127,6 +129,9 @@ class MediaState {
 
   /// Encoded album/video cover artwork bytes (PNG/JPEG), if provided by OS.
   final Uint8List? artworkBytes;
+
+  /// Current system/media volume percentage (`0..100`), if available.
+  final int? volumePercent;
 
   /// Estimates current playback position at [nowUtc] without polling.
   ///
@@ -159,6 +164,8 @@ class MediaState {
     MediaCapabilities? capabilities,
     Uint8List? artworkBytes,
     bool clearArtwork = false,
+    int? volumePercent,
+    bool clearVolume = false,
   }) {
     return MediaState(
       title: title ?? this.title,
@@ -169,6 +176,7 @@ class MediaState {
       updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
       capabilities: capabilities ?? this.capabilities,
       artworkBytes: clearArtwork ? null : (artworkBytes ?? this.artworkBytes),
+      volumePercent: clearVolume ? null : (volumePercent ?? this.volumePercent),
     );
   }
 
@@ -185,6 +193,7 @@ class MediaState {
         other.duration == duration &&
         other.updatedAtUtc == updatedAtUtc &&
         other.capabilities == capabilities &&
+        other.volumePercent == volumePercent &&
         _bytesEqual(other.artworkBytes, artworkBytes);
   }
 
@@ -197,6 +206,7 @@ class MediaState {
     duration,
     updatedAtUtc,
     capabilities,
+    volumePercent,
     artworkBytes == null ? null : Object.hashAll(artworkBytes!),
   );
 
@@ -220,6 +230,7 @@ class MediaState {
     return 'MediaState(title: $title, artist: $artist, status: $status, '
         'position: $position, duration: $duration, '
         'updatedAtUtc: $updatedAtUtc, capabilities: $capabilities, '
+        'volumePercent: $volumePercent, '
         'artworkBytes: ${artworkBytes?.length ?? 0}B)';
   }
 }

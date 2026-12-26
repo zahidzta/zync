@@ -226,6 +226,7 @@ class ZyncStorage {
 
   final Directory? _baseDirectoryOverride;
   Directory? _resolvedDir;
+  Future<void>? _writeChain;
 
   /// Resolves and ensures the application storage directory exists.
   Future<Directory> resolveDirectory() async {
@@ -301,18 +302,67 @@ class ZyncStorage {
     await _writeAtomically(file, jsonEncode(payload));
   }
 
+  /// Loads explicitly revoked peer IDs from `revoked_peers.json`.
+  Future<Set<String>> loadRevokedPeerIds() async {
+    final file = await _file('revoked_peers.json');
+    if (!await file.exists()) {
+      return <String>{};
+    }
+    try {
+      final raw = await file.readAsString();
+      final decoded = jsonDecode(raw);
+      if (decoded is! List<Object?>) {
+        return <String>{};
+      }
+      final ids = <String>{};
+      for (final item in decoded) {
+        if (item is String && item.trim().isNotEmpty) {
+          ids.add(item.trim());
+        }
+      }
+      return ids;
+    } catch (_) {
+      return <String>{};
+    }
+  }
+
+  /// Persists explicitly revoked [peerIds] atomically to `revoked_peers.json`.
+  Future<void> saveRevokedPeerIds(Set<String> peerIds) async {
+    final file = await _file('revoked_peers.json');
+    final sorted = peerIds.toList(growable: false)..sort();
+    await _writeAtomically(file, jsonEncode(sorted));
+  }
+
   Future<File> _file(String name) async {
     final dir = await resolveDirectory();
     return File('${dir.path}${Platform.pathSeparator}$name');
   }
 
-  Future<void> _writeAtomically(File target, String content) async {
-    final tmp = File('${target.path}.tmp');
-    await tmp.writeAsString(content, flush: true);
-    if (await target.exists()) {
-      await target.delete();
+  Future<void> _writeAtomically(File target, String content) {
+    final previous = _writeChain;
+    Future<void> performWrite() async {
+      final tmp = File('${target.path}.tmp');
+      await tmp.writeAsString(content, flush: true);
+      if (await target.exists()) {
+        await target.delete();
+      }
+      await tmp.rename(target.path);
     }
-    await tmp.rename(target.path);
+
+    late final Future<void> current;
+    current =
+        (previous == null
+                ? performWrite()
+                : previous
+                      .catchError((Object _) {})
+                      .then((_) => performWrite()))
+            .whenComplete(() {
+              if (identical(_writeChain, current)) {
+                _writeChain = null;
+              }
+            });
+    _writeChain = current;
+    return current;
   }
 
   static Map<String, Object?> _stringKeyedMap(Map<Object?, Object?> raw) {

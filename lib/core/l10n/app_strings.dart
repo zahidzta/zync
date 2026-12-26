@@ -124,6 +124,13 @@ class AppStrings {
     required this.mediaAccessHint,
     required this.grantMediaAccessAction,
     required this.linuxHostFallbackName,
+    required this.leaveNetworkAction,
+    required this.leaveNetworkTitle,
+    required this.leaveNetworkConfirmBody,
+    required this.leftNetworkMessage,
+    required this.volumeLabel,
+    required this.volumeUpTooltip,
+    required this.volumeDownTooltip,
   });
 
   /// Default English string bundle.
@@ -218,8 +225,7 @@ class AppStrings {
       batteryOptimizationWarning = 'Battery optimization is active; disable it for Zync if background connections pause.',
       openBatterySettings = 'Battery settings',
       activeCarouselDeviceTitle = 'Carousel preview',
-      noDevicesInCarousel =
-          'Pair with a host or enable simulated devices to preview controls.',
+      noDevicesInCarousel = 'Pair with a device to preview controls.',
       windowsHostFallbackName = 'Windows PC',
       androidRemoteFallbackName = 'Android Remote',
       waitingForHostState = 'Waiting for Windows media state',
@@ -241,20 +247,27 @@ class AppStrings {
       trayQuitLabel = 'Quit Zync',
       clientsConnectedSuffix = 'connected',
       hideToTrayTooltip = 'Hide to system tray',
-      shareThisDeviceTab = 'Show my QR / Code',
+      shareThisDeviceTab = 'Show my QR',
       pairWithDeviceTab = 'Pair with device',
       meshActiveLabel = 'Mesh node active (wss)',
       meshStoppedLabel = 'Mesh node stopped',
       removeAction = 'Remove',
       noPairedPeersMessage = 'No paired devices yet. Tap Add device to share your QR or pair with another device.',
-      shareDeviceInstruction = 'Scan this QR code from another device or copy the pair code to connect.',
+      shareDeviceInstruction = 'Scan this QR code from another device or enter the 6-digit code to connect.',
       pinToNotificationTooltip = 'Show in Android notification',
       activeInNotificationBadge = 'In notification',
       simulatedDeviceLabel = 'Simulated',
       mediaAccessTitle = 'Media control access',
       mediaAccessHint = 'Allow Notification Access so your PC and other paired devices can read and control media playing on this phone.',
       grantMediaAccessAction = 'Enable access',
-      linuxHostFallbackName = 'Linux PC';
+      linuxHostFallbackName = 'Linux PC',
+      leaveNetworkAction = 'Leave network',
+      leaveNetworkTitle = 'Leave network?',
+      leaveNetworkConfirmBody = 'Disconnect and remove all paired devices from this device. Other devices will remain connected to each other.',
+      leftNetworkMessage = 'Left the network.',
+      volumeLabel = 'Vol',
+      volumeUpTooltip = 'Volume up',
+      volumeDownTooltip = 'Volume down';
 
   /// Active string bundle used by the application.
   static const AppStrings current = AppStrings.en();
@@ -624,4 +637,25 @@ class AppStrings {
 
   /// Fallback hostname label used on Linux desktop.
   final String linuxHostFallbackName;
+
+  /// Action label to leave the current mesh network.
+  final String leaveNetworkAction;
+
+  /// Confirmation dialog title when leaving the mesh network.
+  final String leaveNetworkTitle;
+
+  /// Confirmation dialog body explaining what leaving the mesh network does.
+  final String leaveNetworkConfirmBody;
+
+  /// Snackbar message shown after leaving the mesh network.
+  final String leftNetworkMessage;
+
+  /// Short label prefix shown with current volume percentage.
+  final String volumeLabel;
+
+  /// Tooltip for raising volume.
+  final String volumeUpTooltip;
+
+  /// Tooltip for lowering volume.
+  final String volumeDownTooltip;
 }

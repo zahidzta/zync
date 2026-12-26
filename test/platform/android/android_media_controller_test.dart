@@ -30,6 +30,7 @@ void main() {
                 'durationMs': 240000,
                 'updatedAtEpochMs': 1700000000000,
                 'artworkBytes': Uint8List.fromList(<int>[1, 2, 3, 4]),
+                'volumePercent': 72,
                 'capabilities': <String, Object?>{
                   'canPlay': true,
                   'canPause': true,
@@ -65,12 +66,15 @@ void main() {
         Uint8List.fromList(<int>[1, 2, 3, 4]),
       );
       expect(controller.currentState.capabilities.canSeek, isTrue);
+      expect(controller.currentState.volumePercent, 72);
 
       await controller.play();
       await controller.pause();
       await controller.next();
       await controller.previous();
       await controller.seek(const Duration(seconds: 45));
+      await controller.volumeUp();
+      await controller.volumeDown();
       await controller.openNotificationAccessSettings();
 
       expect(
@@ -83,6 +87,8 @@ void main() {
           'next',
           'previous',
           'seek',
+          'volumeUp',
+          'volumeDown',
           'openNotificationAccessSettings',
         ]),
       );

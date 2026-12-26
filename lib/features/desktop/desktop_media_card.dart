@@ -18,6 +18,8 @@ class DesktopMediaCard extends StatefulWidget {
     this.onTogglePlayPause,
     this.onNextTrack,
     this.onSeek,
+    this.onVolumeDown,
+    this.onVolumeUp,
   });
 
   /// Media snapshot and metadata for this device.
@@ -47,6 +49,12 @@ class DesktopMediaCard extends StatefulWidget {
   /// Called when the user finishes dragging the seek slider.
   final ValueChanged<Duration>? onSeek;
 
+  /// Called when volume-down is tapped.
+  final VoidCallback? onVolumeDown;
+
+  /// Called when volume-up is tapped.
+  final VoidCallback? onVolumeUp;
+
   @override
   State<DesktopMediaCard> createState() => _DesktopMediaCardState();
 }
@@ -65,9 +73,7 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
     final currentMs = (_draggingMs ?? estimatedPos.inMilliseconds.toDouble())
         .clamp(0.0, durationMs > 0 ? durationMs : 1.0);
     final canSeek =
-        durationMs > 0 &&
-        (state.capabilities.canSeek || widget.device.isSimulated) &&
-        widget.onSeek != null;
+        durationMs > 0 && state.capabilities.canSeek && widget.onSeek != null;
 
     return Card(
       margin: EdgeInsets.zero,
@@ -224,6 +230,29 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                           visualDensity: VisualDensity.compact,
                           onPressed: widget.onNextTrack,
                           icon: const Icon(Icons.skip_next, size: 22),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                          tooltip: s.volumeDownTooltip,
+                          visualDensity: VisualDensity.compact,
+                          onPressed: widget.onVolumeDown,
+                          icon: const Icon(Icons.volume_down, size: 18),
+                        ),
+                        Text(
+                          state.volumePercent != null
+                              ? '${s.volumeLabel} ${state.volumePercent}%'
+                              : '${s.volumeLabel} --',
+                          style: theme.textTheme.labelSmall,
+                        ),
+                        IconButton(
+                          tooltip: s.volumeUpTooltip,
+                          visualDensity: VisualDensity.compact,
+                          onPressed: widget.onVolumeUp,
+                          icon: const Icon(Icons.volume_up, size: 18),
                         ),
                       ],
                     ),

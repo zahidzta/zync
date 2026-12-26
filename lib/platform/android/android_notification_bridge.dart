@@ -13,6 +13,8 @@ enum AndroidNotificationActionKind {
   next('next'),
   previous('previous'),
   seek('seek'),
+  volumeUp('volumeUp'),
+  volumeDown('volumeDown'),
   deviceNext('deviceNext'),
   devicePrev('devicePrev'),
   dismissAndRevoke('dismissAndRevoke');
@@ -154,6 +156,8 @@ class AndroidNotificationBridge {
             'canSkipPrevious': device.state.capabilities.canSkipPrevious,
             'canSeek': device.state.capabilities.canSeek,
             'isSimulated': device.isSimulated,
+            if (device.state.volumePercent != null)
+              'volumePercent': device.state.volumePercent,
             if (device.state.artworkBytes != null &&
                 device.state.artworkBytes!.isNotEmpty)
               'artworkBytes': device.state.artworkBytes,

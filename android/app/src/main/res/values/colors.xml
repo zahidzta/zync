@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#09090F</color>
+    <color name="zync_notif_text_primary">#FF1C1B1F</color>
+    <color name="zync_notif_text_secondary">#FF49454F</color>
+    <color name="zync_notif_icon_tint">#FF1C1B1F</color>
+    <color name="zync_notif_accent">#FF00668B</color>
+</resources>

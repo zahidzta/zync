@@ -80,6 +80,10 @@ class WindowsMediaController implements MediaController {
     final rawArtwork = map['artworkBytes'];
     final Uint8List? artworkBytes =
         rawArtwork is Uint8List && rawArtwork.isNotEmpty ? rawArtwork : null;
+    final rawVolume = map['volumePercent'];
+    final int? volumePercent = rawVolume is int && rawVolume >= 0
+        ? rawVolume.clamp(0, 100)
+        : null;
 
     return MediaState(
       title: map['title'] as String?,
@@ -91,6 +95,7 @@ class WindowsMediaController implements MediaController {
           ? DateTime.fromMillisecondsSinceEpoch(updatedAtEpochMs, isUtc: true)
           : null,
       artworkBytes: artworkBytes,
+      volumePercent: volumePercent,
       capabilities: MediaCapabilities(
         canPlay: _readBool(map, 'canPlay'),
         canPause: _readBool(map, 'canPause'),
@@ -141,6 +146,16 @@ class WindowsMediaController implements MediaController {
         'positionMs': position.inMilliseconds < 0 ? 0 : position.inMilliseconds,
       });
     } catch (_) {}
+  }
+
+  @override
+  Future<void> volumeUp() async {
+    await _invokeTransport('volumeUp');
+  }
+
+  @override
+  Future<void> volumeDown() async {
+    await _invokeTransport('volumeDown');
   }
 
   Future<void> _invokeTransport(String method) async {

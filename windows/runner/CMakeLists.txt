@@ -12,7 +12,7 @@ add_library(zync_winrt_media STATIC
 target_compile_features(zync_winrt_media PRIVATE cxx_std_20)
 target_compile_options(zync_winrt_media PRIVATE /EHsc /W4 /wd4100)
 target_compile_definitions(zync_winrt_media PRIVATE "NOMINMAX" "UNICODE" "_UNICODE")
-target_link_libraries(zync_winrt_media PRIVATE "windowsapp.lib")
+target_link_libraries(zync_winrt_media PRIVATE "windowsapp.lib" "ole32.lib")
 
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"

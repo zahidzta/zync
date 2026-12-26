@@ -25,6 +25,12 @@ abstract interface class MediaController {
   /// Seeks playback to [position].
   Future<void> seek(Duration position);
 
+  /// Raises system/media volume by one step.
+  Future<void> volumeUp();
+
+  /// Lowers system/media volume by one step.
+  Future<void> volumeDown();
+
   /// Releases underlying OS listeners and closes [stateStream].
   Future<void> dispose();
 }
@@ -55,6 +61,12 @@ class NoOpMediaController implements MediaController {
 
   @override
   Future<void> seek(Duration position) async {}
+
+  @override
+  Future<void> volumeUp() async {}
+
+  @override
+  Future<void> volumeDown() async {}
 
   @override
   Future<void> dispose() async {

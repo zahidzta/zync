@@ -29,10 +29,10 @@ class RemoteDeviceCard extends StatefulWidget {
   /// Media snapshot rendered by this card.
   final RemoteDeviceMedia device;
 
-  /// Device platform (`windows`, `linux`, `android`, or `simulated`).
+  /// Device platform (`windows`, `linux`, or `android`).
   final String platform;
 
-  /// Current mesh connection status (`connected` for simulated devices).
+  /// Current mesh connection status.
   final PeerConnectionStatus status;
 
   /// Optional `host:port` label displayed in the subtitle.
@@ -90,9 +90,6 @@ class _RemoteDeviceCardState extends State<RemoteDeviceCard> {
   }
 
   String _statusLabel(AppStrings s) {
-    if (widget.device.isSimulated) {
-      return s.simulatedDeviceLabel;
-    }
     switch (widget.status) {
       case PeerConnectionStatus.connected:
         return s.statusConnected;
@@ -108,9 +105,6 @@ class _RemoteDeviceCardState extends State<RemoteDeviceCard> {
   }
 
   Color _statusColor(ThemeData theme) {
-    if (widget.device.isSimulated) {
-      return theme.colorScheme.secondary;
-    }
     switch (widget.status) {
       case PeerConnectionStatus.connected:
         return theme.colorScheme.primary;
@@ -141,12 +135,8 @@ class _RemoteDeviceCardState extends State<RemoteDeviceCard> {
     final s = widget.strings;
     final theme = Theme.of(context);
     final media = widget.device.state;
-    final isRevoked =
-        !widget.device.isSimulated &&
-        widget.status == PeerConnectionStatus.revoked;
-    final isInteractive =
-        widget.device.isSimulated ||
-        widget.status == PeerConnectionStatus.connected;
+    final isRevoked = widget.status == PeerConnectionStatus.revoked;
+    final isInteractive = widget.status == PeerConnectionStatus.connected;
 
     final isPlaying = media.status == PlaybackStatus.playing;
     final caps = media.capabilities;
@@ -221,8 +211,7 @@ class _RemoteDeviceCardState extends State<RemoteDeviceCard> {
                           : theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                if (!widget.device.isSimulated &&
-                    (widget.status == PeerConnectionStatus.offline ||
+                if ((widget.status == PeerConnectionStatus.offline ||
                         widget.status == PeerConnectionStatus.reconnecting) &&
                     widget.onReconnect != null)
                   IconButton(
@@ -230,8 +219,7 @@ class _RemoteDeviceCardState extends State<RemoteDeviceCard> {
                     onPressed: widget.onReconnect,
                     icon: const Icon(Icons.refresh, size: 20),
                   ),
-                if (!widget.device.isSimulated &&
-                    (widget.onRevoke != null || widget.onRemove != null))
+                if (widget.onRevoke != null || widget.onRemove != null)
                   PopupMenuButton<String>(
                     tooltip: isRevoked ? s.removeAction : s.revokeAction,
                     onSelected: (value) {
@@ -392,6 +380,32 @@ class _RemoteDeviceCardState extends State<RemoteDeviceCard> {
                         ? () => widget.onCommand(RemoteMediaAction.next)
                         : null,
                     icon: const Icon(Icons.skip_next),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: s.volumeDownTooltip,
+                    onPressed: isInteractive
+                        ? () => widget.onCommand(RemoteMediaAction.volumeDown)
+                        : null,
+                    icon: const Icon(Icons.volume_down),
+                  ),
+                  Text(
+                    media.volumePercent != null
+                        ? '${s.volumeLabel} ${media.volumePercent}%'
+                        : '${s.volumeLabel} --',
+                    style: theme.textTheme.labelMedium,
+                  ),
+                  IconButton(
+                    tooltip: s.volumeUpTooltip,
+                    onPressed: isInteractive
+                        ? () => widget.onCommand(RemoteMediaAction.volumeUp)
+                        : null,
+                    icon: const Icon(Icons.volume_up),
                   ),
                 ],
               ),

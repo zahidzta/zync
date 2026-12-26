@@ -3,6 +3,7 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include <atomic>
 #include <memory>
 
 #include "linux_mpris_bridge.h"
@@ -33,8 +34,12 @@ class LinuxMediaChannel {
                                               FlValue* args,
                                               gpointer user_data);
 
+  LinuxMprisBridge::CommandCallback MakeAsyncResponder(
+      FlMethodCall* method_call);
   void EmitSnapshot(const LinuxMediaSnapshot& snapshot);
 
+  std::shared_ptr<std::atomic<bool>> alive_ =
+      std::make_shared<std::atomic<bool>>(true);
   FlMethodChannel* method_channel_ = nullptr;
   FlEventChannel* event_channel_ = nullptr;
   bool event_listening_ = false;

@@ -182,6 +182,17 @@ void WindowsMediaChannel::HandleMethodCall(
     return;
   }
 
+  if (method == "volumeUp") {
+    result->Success(flutter::EncodableValue(ZyncGsmtcVolumeUp(gsmtc_handle_)));
+    return;
+  }
+
+  if (method == "volumeDown") {
+    result->Success(
+        flutter::EncodableValue(ZyncGsmtcVolumeDown(gsmtc_handle_)));
+    return;
+  }
+
   result->NotImplemented();
 }
 
@@ -215,6 +226,10 @@ flutter::EncodableMap WindowsMediaChannel::SnapshotToMap(
       flutter::EncodableValue(snapshot.can_previous);
   map[flutter::EncodableValue("canSeek")] =
       flutter::EncodableValue(snapshot.can_seek);
+  map[flutter::EncodableValue("volumePercent")] =
+      snapshot.volume_percent >= 0
+          ? flutter::EncodableValue(snapshot.volume_percent)
+          : flutter::EncodableValue();
   if (!artwork.empty()) {
     map[flutter::EncodableValue("artworkBytes")] =
         flutter::EncodableValue(artwork);
