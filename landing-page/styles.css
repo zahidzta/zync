@@ -1675,10 +1675,163 @@ code {
   cursor: pointer;
 }
 
-.video-tutorial-status {
+/* Video Tutorial Popup Modal */
+body.modal-open {
+  overflow: hidden;
+}
+
+.tutorial-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(0.75rem, 2.5vw, 1.5rem);
+  background: rgba(0, 0, 0, 0.84);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.2s ease, visibility 0.2s ease;
+}
+
+.tutorial-modal.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.tutorial-modal-dialog {
+  width: min(960px, 100%);
+  max-height: 92vh;
+  overflow-y: auto;
+  background: #111111;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 22px;
+  padding: clamp(1rem, 2.5vw, 1.6rem);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.92);
+  scrollbar-color: rgba(255, 255, 255, 0.28) #111111;
+  scrollbar-width: thin;
+}
+
+.tutorial-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.tutorial-modal-eyebrow {
+  margin-bottom: 0.3rem;
+}
+
+.tutorial-modal-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 3vw, 2.15rem);
+  font-weight: 900;
+  line-height: 1;
+  text-transform: uppercase;
+  color: #ffffff;
+}
+
+.tutorial-modal-close {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: #1a1a1a;
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.tutorial-modal-close:hover {
+  background: #ffffff;
+  color: #000000;
+  border-color: #ffffff;
+}
+
+.tutorial-video-wrap {
+  width: 100%;
+  background: #000000;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 1.15rem;
+}
+
+.tutorial-video {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  background: #000000;
+  object-fit: contain;
+}
+
+.tutorial-steps-box {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 1.05rem 1.2rem;
+}
+
+.tutorial-steps-heading {
+  margin: 0 0 0.75rem;
+  font-family: var(--font-display);
+  font-size: 1.18rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #ffffff;
+}
+
+.tutorial-steps-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.65rem;
+  counter-reset: tutorial-step;
+}
+
+.tutorial-steps-list li {
+  counter-increment: tutorial-step;
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 0.7rem;
+  align-items: start;
+  font-size: 0.9rem;
+  color: var(--gray-light);
+  line-height: 1.5;
+}
+
+.tutorial-steps-list li::before {
+  content: counter(tutorial-step);
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #000000;
   font-family: var(--font-mono);
-  font-size: 0.76rem;
-  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  margin-top: 0.05rem;
+}
+
+.tutorial-note {
+  margin: 0.95rem 0 0;
 }
 
 .install-box {

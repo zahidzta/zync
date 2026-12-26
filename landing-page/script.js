@@ -2,13 +2,99 @@
   'use strict';
 
   /* ------------------------------------------------------------
-   * Configurable Installation Video Tutorial URLs
-   * Replace empty strings with your video URLs (e.g. YouTube)
+   * Local Installation Video Tutorials & Step Descriptions
    * ------------------------------------------------------------ */
-  const VIDEO_TUTORIALS = {
-    android: '',
-    windows: '',
-    linux: ''
+  const TUTORIAL_DATA = {
+    android: {
+      src: 'assets/zync-android.mp4',
+      en: {
+        eyebrow: 'ANDROID · APK INSTALLATION',
+        title: 'How to install Zync on Android',
+        steps: [
+          'If Android blocks the APK, open <strong>Google Play Store</strong> &rarr; tap your profile picture &rarr; <strong>Play Protect</strong> &rarr; gear icon (<strong>Settings</strong>) and <strong>Pause</strong> or turn off <em>Scan apps with Play Protect</em> temporarily.',
+          'Open your <strong>Downloads</strong> folder (or browser downloads) and tap the downloaded <code>zync-1.0.0-android-*.apk</code> file.',
+          'If prompted for security permission, tap <strong>Settings</strong> and enable <strong>Allow from this source</strong> (<em>Install unknown apps</em>) for your browser or file manager.',
+          'Go back, tap <strong>Install</strong>, wait for installation to finish, and tap <strong>Open</strong> to launch Zync and grant <em>Media control access</em>.'
+        ],
+        note: '<strong>Tip:</strong> If you chose <em>Pause</em> in Google Play Protect, scanning re-enables automatically the next day — or you can turn it back on immediately after installing Zync.'
+      },
+      es: {
+        eyebrow: 'ANDROID · INSTALACIÓN DE APK',
+        title: 'Cómo instalar Zync en Android',
+        steps: [
+          'Si Android bloquea el APK, abre <strong>Google Play Store</strong> &rarr; pulsa tu foto de perfil &rarr; <strong>Play Protect</strong> &rarr; icono de engrane (<strong>Ajustes</strong>) y selecciona <strong>Pausar</strong> o desactivar temporalmente <em>Analizar apps con Play Protect</em>.',
+          'Abre la carpeta <strong>Descargas</strong> (o las descargas de tu navegador) y pulsa el archivo <code>zync-1.0.0-android-*.apk</code>.',
+          'Si el sistema solicita permiso de seguridad, pulsa <strong>Ajustes</strong> y activa <strong>Permitir desde esta fuente</strong> (<em>Instalar apps desconocidas</em>) para tu navegador o explorador de archivos.',
+          'Regresa, pulsa <strong>Instalar</strong>, espera a que termine y presiona <strong>Abrir</strong> para iniciar Zync y conceder el permiso de <em>acceso a notificaciones / control multimedia</em>.'
+        ],
+        note: '<strong>Consejo:</strong> Si elegiste <em>Pausar</em> en Google Play Protect, el análisis se reactivará automáticamente al día siguiente, o puedes volver a activarlo justo después de instalar Zync.'
+      }
+    },
+    windows: {
+      src: 'assets/zync-windows.mp4',
+      en: {
+        eyebrow: 'WINDOWS · PORTABLE ZIP',
+        title: 'How to install Zync on Windows',
+        steps: [
+          'Right-click the downloaded <code>zync-1.0.0-windows-x64.zip</code> file and click <strong>Extract All...</strong> to unpack the app folder.',
+          'Open the extracted <code>zync-1.0.0-windows-x64</code> folder and double-click <code>zync.exe</code>.',
+          'When Windows Defender SmartScreen appears, click <strong>More info</strong> and then <strong>Run anyway</strong>.',
+          'When Windows Security asks for firewall access, click <strong>Allow</strong> so Zync can discover and connect to devices on your local network.'
+        ]
+      },
+      es: {
+        eyebrow: 'WINDOWS · ZIP PORTABLE',
+        title: 'Cómo instalar Zync en Windows',
+        steps: [
+          'Haz clic derecho sobre el archivo descargado <code>zync-1.0.0-windows-x64.zip</code> y selecciona <strong>Extraer todo...</strong> para descomprimir la carpeta.',
+          'Abre la carpeta extraída <code>zync-1.0.0-windows-x64</code> y haz doble clic en <code>zync.exe</code>.',
+          'Cuando aparezca el aviso de Windows Defender SmartScreen, haz clic en <strong>Más información</strong> y luego en <strong>Ejecutar de todas formas</strong>.',
+          'Cuando Seguridad de Windows pida acceso al firewall, haz clic en <strong>Permitir</strong> para que Zync pueda conectarse con tus otros dispositivos en la red local.'
+        ]
+      }
+    },
+    'linux-appimage': {
+      src: 'assets/zync-linux-app.mp4',
+      en: {
+        eyebrow: 'LINUX · APPIMAGE',
+        title: 'How to run Zync AppImage on Linux',
+        steps: [
+          'Open your <strong>Downloads</strong> folder, right-click <code>Zync-1.0.0-x86_64.AppImage</code>, and select <strong>Properties</strong>.',
+          'Enable the <strong>Executable as Program</strong> switch (or run <code>chmod +x ./Zync-1.0.0-x86_64.AppImage</code> in a terminal).',
+          'Close the Properties dialog and double-click the AppImage file to launch Zync immediately.'
+        ]
+      },
+      es: {
+        eyebrow: 'LINUX · APPIMAGE',
+        title: 'Cómo ejecutar el AppImage de Zync en Linux',
+        steps: [
+          'Abre tu carpeta de <strong>Descargas</strong>, haz clic derecho en <code>Zync-1.0.0-x86_64.AppImage</code> y elige <strong>Propiedades</strong>.',
+          'Activa la opción <strong>Ejecutable como programa</strong> (o ejecuta <code>chmod +x ./Zync-1.0.0-x86_64.AppImage</code> en la terminal).',
+          'Cierra la ventana de propiedades y haz doble clic sobre el archivo AppImage para abrir Zync directamente.'
+        ]
+      }
+    },
+    'linux-deb': {
+      src: 'assets/zync-linux-deb.mp4',
+      en: {
+        eyebrow: 'LINUX · DEBIAN / UBUNTU (.DEB)',
+        title: 'How to install Zync .deb on Linux',
+        steps: [
+          'Open your <strong>Downloads</strong> folder where <code>zync_1.0.0_amd64.deb</code> was saved, right-click an empty area, and choose <strong>Open in Terminal</strong>.',
+          'Run <code>sudo apt install ./zync_1.0.0_amd64.deb</code> and enter your password to install Zync and its runtime dependencies.',
+          'Once installation finishes, open your system application launcher, search for <strong>Zync</strong>, and launch the app.'
+        ]
+      },
+      es: {
+        eyebrow: 'LINUX · DEBIAN / UBUNTU (.DEB)',
+        title: 'Cómo instalar el paquete .deb de Zync en Linux',
+        steps: [
+          'Abre la carpeta de <strong>Descargas</strong> donde está <code>zync_1.0.0_amd64.deb</code>, haz clic derecho en un espacio vacío y selecciona <strong>Abrir en una terminal</strong>.',
+          'Ejecuta <code>sudo apt install ./zync_1.0.0_amd64.deb</code> e introduce tu contraseña para instalar Zync junto con sus dependencias.',
+          'Al terminar la instalación, abre el buscador de aplicaciones de tu sistema, busca <strong>Zync</strong> e inicia la aplicación.'
+        ]
+      }
+    }
   };
 
   /* ------------------------------------------------------------
@@ -94,7 +180,9 @@
       'dl.linux.appimage': 'Descargar AppImage (x64)',
       'dl.linux.deb': 'O descargar Debian / Ubuntu (<code>.deb</code>)',
       'install.watchVideo': 'Ver video tutorial de instalación',
-      'install.videoComingSoon': 'Video tutorial próximamente.',
+      'install.watchLinuxAppImage': 'Ver tutorial (AppImage)',
+      'install.watchLinuxDeb': 'Ver tutorial (.deb)',
+      'modal.stepsHeading': 'Descripción de los pasos',
       'install.copy': 'Copiar',
       'install.copied': '¡Copiado!',
       'install.android.step1': '1. Descarga e instala el APK',
@@ -102,6 +190,7 @@
       'install.android.arm32': '<strong>Equipos antiguos de 32 bits:</strong> <code>zync-<span class="release-ver">1.0.0</span>-android-armeabi-v7a.apk</code>',
       'install.android.univ': '<strong>Universal:</strong> <code>zync-<span class="release-ver">1.0.0</span>-android-universal.apk</code>',
       'install.android.unknown': 'Permite <em>Instalar apps desconocidas</em> para tu navegador o explorador de archivos si lo solicita.',
+      'install.android.playProtect': '<strong>Nota sobre Google Play Protect:</strong> Como Zync se instala fuera de Google Play, puede ser necesario <em>pausar o desactivar temporalmente Play Protect</em> (Play Store &rarr; Perfil &rarr; Play Protect &rarr; Ajustes &rarr; <em>Analizar apps con Play Protect</em>) antes de instalar el APK.',
       'install.android.step2': '2. Concede los permisos necesarios',
       'install.android.permNotif': 'Necesario en Android 13+ para la notificación persistente y mantener vivo el nodo en malla.',
       'install.android.permCam': 'Solo se usa para escanear códigos QR de emparejamiento (opcional con código de 6 dígitos).',
@@ -148,12 +237,13 @@
         el.textContent = activeReleaseVersion;
       });
     }
-    document.querySelectorAll('.video-tutorial-status[data-shown="true"]').forEach((el) => {
-      el.textContent = currentLang === 'es' ? translations.es['install.videoComingSoon'] : 'Video tutorial coming soon.';
-    });
+    if (activeTutorialKey) {
+      renderTutorialModalText(activeTutorialKey);
+    }
   }
 
   let activeReleaseVersion = '1.0.0';
+  let activeTutorialKey = null;
 
   document.getElementById('langToggle').addEventListener('click', () => {
     applyLanguage(currentLang === 'en' ? 'es' : 'en');
@@ -776,23 +866,85 @@
   });
 
   /* ------------------------------------------------------------
-   * Video Tutorial Buttons & Latest GitHub Release Hydration
+   * Video Tutorial Popup Modal & Latest GitHub Release Hydration
    * ------------------------------------------------------------ */
-  document.querySelectorAll('.video-tutorial-btn').forEach((btn) => {
-    const platform = btn.dataset.tutorial;
-    const url = (VIDEO_TUTORIALS[platform] || '').trim();
-    if (/^https?:\/\//i.test(url)) {
-      btn.setAttribute('href', url);
-      btn.setAttribute('target', '_blank');
-      btn.setAttribute('rel', 'noopener noreferrer');
+  const tutorialModal = document.getElementById('tutorialModal');
+  const tutorialModalClose = document.getElementById('tutorialModalClose');
+  const tutorialModalEyebrow = document.getElementById('tutorialModalEyebrow');
+  const tutorialModalTitle = document.getElementById('tutorialModalTitle');
+  const tutorialVideo = document.getElementById('tutorialVideo');
+  const tutorialSteps = document.getElementById('tutorialSteps');
+  const tutorialNote = document.getElementById('tutorialNote');
+
+  function renderTutorialModalText(key) {
+    const item = TUTORIAL_DATA[key];
+    if (!item) return;
+    const copy = currentLang === 'es' ? item.es : item.en;
+    tutorialModalEyebrow.textContent = copy.eyebrow;
+    tutorialModalTitle.textContent = copy.title;
+    tutorialSteps.innerHTML = copy.steps.map((step) => `<li><span>${step}</span></li>`).join('');
+    if (copy.note) {
+      tutorialNote.innerHTML = copy.note;
+      tutorialNote.hidden = false;
     } else {
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        const status = btn.parentElement.querySelector('.video-tutorial-status');
-        if (!status) return;
-        status.dataset.shown = 'true';
-        status.textContent = currentLang === 'es' ? translations.es['install.videoComingSoon'] : 'Video tutorial coming soon.';
+      tutorialNote.innerHTML = '';
+      tutorialNote.hidden = true;
+    }
+  }
+
+  function openTutorialModal(key) {
+    const item = TUTORIAL_DATA[key];
+    if (!item || !tutorialModal) return;
+    activeTutorialKey = key;
+    renderTutorialModalText(key);
+
+    if (tutorialVideo.getAttribute('src') !== item.src) {
+      tutorialVideo.setAttribute('src', item.src);
+      tutorialVideo.load();
+    } else {
+      tutorialVideo.currentTime = 0;
+    }
+
+    tutorialModal.classList.add('open');
+    tutorialModal.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('modal-open');
+    tutorialModalClose.focus();
+
+    const playPromise = tutorialVideo.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        // Autoplay may be blocked by browser policy; user can click play
       });
+    }
+  }
+
+  function closeTutorialModal() {
+    if (!tutorialModal || !tutorialModal.classList.contains('open')) return;
+    tutorialVideo.pause();
+    tutorialVideo.currentTime = 0;
+    tutorialModal.classList.remove('open');
+    tutorialModal.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('modal-open');
+    activeTutorialKey = null;
+  }
+
+  document.querySelectorAll('.video-tutorial-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openTutorialModal(btn.dataset.tutorial);
+    });
+  });
+
+  if (tutorialModalClose) {
+    tutorialModalClose.addEventListener('click', closeTutorialModal);
+  }
+  if (tutorialModal) {
+    tutorialModal.addEventListener('click', (e) => {
+      if (e.target === tutorialModal) closeTutorialModal();
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && activeTutorialKey) {
+      closeTutorialModal();
     }
   });
 

@@ -672,13 +672,12 @@
 
           <div class="tab-panel active" id="panel-android" role="tabpanel">
             <div class="tab-panel-toolbar">
-              <a class="pill-btn pill-outline pill-btn-sm video-tutorial-btn" data-tutorial="android" href="#install">
+              <button type="button" class="pill-btn pill-outline pill-btn-sm video-tutorial-btn" data-tutorial="android">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M8 5v14l11-7z"/>
                 </svg>
                 <span data-i18n="install.watchVideo">Watch installation video tutorial</span>
-              </a>
-              <span class="video-tutorial-status" role="status" aria-live="polite"></span>
+              </button>
             </div>
 
             <h3 data-i18n="install.android.step1">1. Download and install the APK</h3>
@@ -688,6 +687,9 @@
               <li data-i18n="install.android.univ"><strong>Universal fallback:</strong> <code>zync-<span class="release-ver">1.0.0</span>-android-universal.apk</code></li>
             </ul>
             <p class="muted" data-i18n="install.android.unknown">Allow <em>Install unknown apps</em> for your browser or file manager if prompted.</p>
+            <div class="callout" data-i18n="install.android.playProtect">
+              <strong>Google Play Protect note:</strong> Because Zync is installed outside Google Play, it may be necessary to temporarily <em>pause or disable Play Protect</em> (Play Store &rarr; Profile &rarr; Play Protect &rarr; Settings &rarr; <em>Scan apps with Play Protect</em>) before installing the APK.
+            </div>
 
             <h3 data-i18n="install.android.step2">2. Grant required permissions</h3>
             <div class="perm-grid">
@@ -712,13 +714,12 @@
 
           <div class="tab-panel" id="panel-windows" role="tabpanel">
             <div class="tab-panel-toolbar">
-              <a class="pill-btn pill-outline pill-btn-sm video-tutorial-btn" data-tutorial="windows" href="#install">
+              <button type="button" class="pill-btn pill-outline pill-btn-sm video-tutorial-btn" data-tutorial="windows">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M8 5v14l11-7z"/>
                 </svg>
                 <span data-i18n="install.watchVideo">Watch installation video tutorial</span>
-              </a>
-              <span class="video-tutorial-status" role="status" aria-live="polite"></span>
+              </button>
             </div>
 
             <h3 data-i18n="install.windows.step1">1. Extract and run</h3>
@@ -741,13 +742,18 @@ New-NetFirewallRule -DisplayName "Zync mDNS Discovery (UDP 5353)" `
 
           <div class="tab-panel" id="panel-linux" role="tabpanel">
             <div class="tab-panel-toolbar">
-              <a class="pill-btn pill-outline pill-btn-sm video-tutorial-btn" data-tutorial="linux" href="#install">
+              <button type="button" class="pill-btn pill-outline pill-btn-sm video-tutorial-btn" data-tutorial="linux-appimage">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M8 5v14l11-7z"/>
                 </svg>
-                <span data-i18n="install.watchVideo">Watch installation video tutorial</span>
-              </a>
-              <span class="video-tutorial-status" role="status" aria-live="polite"></span>
+                <span data-i18n="install.watchLinuxAppImage">Watch AppImage tutorial</span>
+              </button>
+              <button type="button" class="pill-btn pill-outline pill-btn-sm video-tutorial-btn" data-tutorial="linux-deb">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M8 5v14l11-7z"/>
+                </svg>
+                <span data-i18n="install.watchLinuxDeb">Watch .deb tutorial</span>
+              </button>
             </div>
 
             <h3 data-i18n="install.linux.step1">1. Install runtime dependencies</h3>
@@ -828,6 +834,33 @@ sudo firewall-cmd --permanent --add-port=47832/tcp --add-service=mdns && sudo fi
         <a href="https://github.com/zahidzta/zync/blob/main/architecture.md" target="_blank" rel="noopener noreferrer">architecture.md</a>
       </div>
     </footer>
+  </div>
+
+  <!-- Installation Video Tutorial Modal -->
+  <div class="tutorial-modal" id="tutorialModal" role="dialog" aria-modal="true" aria-labelledby="tutorialModalTitle" aria-hidden="true">
+    <div class="tutorial-modal-dialog">
+      <div class="tutorial-modal-head">
+        <div>
+          <div class="eyebrow-row tutorial-modal-eyebrow"><span id="tutorialModalEyebrow">INSTALLATION TUTORIAL</span></div>
+          <h2 id="tutorialModalTitle" class="tutorial-modal-title">Zync Installation</h2>
+        </div>
+        <button type="button" id="tutorialModalClose" class="tutorial-modal-close" aria-label="Close tutorial">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="tutorial-video-wrap">
+        <video id="tutorialVideo" class="tutorial-video" controls playsinline preload="metadata"></video>
+      </div>
+
+      <div class="tutorial-steps-box">
+        <h3 class="tutorial-steps-heading" data-i18n="modal.stepsHeading">Step-by-step guide</h3>
+        <ol id="tutorialSteps" class="tutorial-steps-list"></ol>
+        <div id="tutorialNote" class="callout tutorial-note" hidden></div>
+      </div>
+    </div>
   </div>
 
   <script src="script.js"></script>
